@@ -1,0 +1,260 @@
+{
+  "id": "ab-thumbnail-cover-factory",
+  "name": "A/B Thumbnail & Cover Factory",
+  "nameZh": "A/B 爆款封面工坊",
+  "description": "Video Topic → Parallel Variant A & Variant B Art Direction → Image Generate + Relight → 2×2 Contact Sheet Grid + Vision QA + ThumbLab CTR Audit → Branch Winner Export.",
+  "descriptionZh": "视频主题 → 并行双视觉方向扩写 → 双路生图与光影重绘 → 宫格对比图 + 多模态视觉质检 + ThumbLab 点击率审计 → 条件分支优胜封面导出。",
+  "version": "1.0.0",
+  "schemaVersion": "1.0",
+  "tags": [
+    "thumbnail",
+    "ab-test",
+    "thumblab",
+    "vision",
+    "grid"
+  ],
+  "viewport": {
+    "x": 40,
+    "y": 50,
+    "zoom": 0.85
+  },
+  "nodes": [
+    {
+      "id": "topic_in",
+      "type": "input.text",
+      "label": "Video Headline",
+      "position": {
+        "x": 60,
+        "y": 230
+      },
+      "params": {
+        "text": "I Replaced $400/mo Cloud AI Workflows With One Local Node Graph"
+      }
+    },
+    {
+      "id": "dir_a",
+      "type": "prompt.expand",
+      "label": "Variant A · Industrial",
+      "position": {
+        "x": 370,
+        "y": 90
+      },
+      "params": {
+        "provider": "openai",
+        "style": "matte obsidian studio hardware aesthetic, vermilion accent LED, crisp rim light",
+        "camera": "28mm wide dramatic low angle"
+      }
+    },
+    {
+      "id": "dir_b",
+      "type": "prompt.expand",
+      "label": "Variant B · Editorial",
+      "position": {
+        "x": 370,
+        "y": 370
+      },
+      "params": {
+        "provider": "openai",
+        "style": "high-contrast golden hour creator desk, cobalt glass reflection, clean space for 3-word title",
+        "camera": "50mm portrait crisp bokeh"
+      }
+    },
+    {
+      "id": "img_a",
+      "type": "image.generate",
+      "label": "Generate Cover A",
+      "position": {
+        "x": 690,
+        "y": 90
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-image-1",
+        "aspect": "16:9",
+        "seed": 101
+      }
+    },
+    {
+      "id": "img_b",
+      "type": "image.generate",
+      "label": "Generate Cover B",
+      "position": {
+        "x": 690,
+        "y": 370
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-image-1",
+        "aspect": "16:9",
+        "seed": 202
+      }
+    },
+    {
+      "id": "relight_a",
+      "type": "image.edit",
+      "label": "Relight & Pop Cover A",
+      "position": {
+        "x": 1010,
+        "y": 90
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-image-1",
+        "editInstruction": "Boost subject rim separation and contrast",
+        "strength": 0.45
+      }
+    },
+    {
+      "id": "ab_grid",
+      "type": "image.compose_grid",
+      "label": "A/B Comparison Sheet",
+      "position": {
+        "x": 1330,
+        "y": 220
+      },
+      "params": {
+        "columns": 2,
+        "gapPx": 16,
+        "cellWidth": 640
+      }
+    },
+    {
+      "id": "vision_qa",
+      "type": "vision.analyze",
+      "label": "Vision Readability QA",
+      "position": {
+        "x": 1650,
+        "y": 110
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "focus": "focal subject, mobile legibility, contrast"
+      }
+    },
+    {
+      "id": "thumblab_check",
+      "type": "ecosystem.thumblab_audit",
+      "label": "ThumbLab YouTube CTR",
+      "position": {
+        "x": 1650,
+        "y": 340
+      },
+      "params": {
+        "platform": "youtube"
+      }
+    },
+    {
+      "id": "ctr_gate",
+      "type": "flow.branch_if",
+      "label": "CTR >= 80 Gate",
+      "position": {
+        "x": 1970,
+        "y": 340
+      },
+      "params": {
+        "field": "score",
+        "operator": "gte",
+        "threshold": "80"
+      }
+    },
+    {
+      "id": "save_winner",
+      "type": "output.save_asset",
+      "label": "Save Passing Audit",
+      "position": {
+        "x": 2290,
+        "y": 260
+      },
+      "params": {
+        "filename": "youtube-cover-ab-winner.json"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "topic_in",
+      "sourcePort": "text",
+      "target": "dir_a",
+      "targetPort": "brief"
+    },
+    {
+      "id": "e2",
+      "source": "topic_in",
+      "sourcePort": "text",
+      "target": "dir_b",
+      "targetPort": "brief"
+    },
+    {
+      "id": "e3",
+      "source": "dir_a",
+      "sourcePort": "prompt",
+      "target": "img_a",
+      "targetPort": "prompt"
+    },
+    {
+      "id": "e4",
+      "source": "dir_b",
+      "sourcePort": "prompt",
+      "target": "img_b",
+      "targetPort": "prompt"
+    },
+    {
+      "id": "e5",
+      "source": "img_a",
+      "sourcePort": "image",
+      "target": "relight_a",
+      "targetPort": "image"
+    },
+    {
+      "id": "e6",
+      "source": "relight_a",
+      "sourcePort": "image",
+      "target": "ab_grid",
+      "targetPort": "images"
+    },
+    {
+      "id": "e7",
+      "source": "img_b",
+      "sourcePort": "image",
+      "target": "ab_grid",
+      "targetPort": "images"
+    },
+    {
+      "id": "e8",
+      "source": "ab_grid",
+      "sourcePort": "image",
+      "target": "vision_qa",
+      "targetPort": "image"
+    },
+    {
+      "id": "e9",
+      "source": "relight_a",
+      "sourcePort": "image",
+      "target": "thumblab_check",
+      "targetPort": "image"
+    },
+    {
+      "id": "e10",
+      "source": "topic_in",
+      "sourcePort": "text",
+      "target": "thumblab_check",
+      "targetPort": "headline"
+    },
+    {
+      "id": "e11",
+      "source": "thumblab_check",
+      "sourcePort": "audit",
+      "target": "ctr_gate",
+      "targetPort": "input"
+    },
+    {
+      "id": "e12",
+      "source": "ctr_gate",
+      "sourcePort": "true",
+      "target": "save_winner",
+      "targetPort": "asset"
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+/**
+ * High-level Node.js Workspace Orchestrator (`NodeReelWorkspace`) combining:
+ * - Real SQLite persistence (`SqliteWorkspaceStore` -> `.nodereel/workspace.sqlite`)
+ * - Disk Content-Addressed Artifact Cache (`DiskCasStore` -> `.nodereel/cas/`)
+ * - Real Local FFmpeg Executor (`NodeMediaExecutor`)
+ * - BYOK AI Client (`ByokAiClient`)
+ * - Local Asset & ZIP Writer (`DiskArtifactWriter`)
+ * - Parallel DAG + Batch Matrix Engine (`executeWorkflow`, `runBatchMatrix`)
+ */
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type {
+  BatchMatrixRecord,
+  CacheStats,
+  RunEvent,
+  RunRecord,
+  WorkflowDocument,
+} from "../types/graph.js";
+import { ByokAiClient } from "./ai-client.js";
+import { DiskArtifactWriter } from "./artifact-writer.js";
+import { DiskCasStore } from "./cas.js";
+import type { PruneOptions, PruneResult } from "./cas-memory.js";
+import { NodeMediaExecutor } from "./media-runner.js";
+import {
+  type BatchMatrixOptions,
+  type ExecuteWorkflowOptions,
+  executeWorkflow,
+  runBatchMatrix,
+} from "./runner.js";
+import { SqliteWorkspaceStore } from "../storage/sqlite-store.js";
+import { BUILTIN_TEMPLATES } from "../templates/builtin.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PACKAGE_ROOT = resolve(__dirname, "../..");
+
+export class NodeReelWorkspace {
+  public readonly workspaceDir: string;
+  public readonly sqlite: SqliteWorkspaceStore;
+  public readonly cas: DiskCasStore;
+  public readonly mediaExecutor: NodeMediaExecutor;
+  public readonly aiClient: ByokAiClient;
+  public readonly artifactWriter: DiskArtifactWriter;
+  private initialized = false;
+
+  constructor(workspaceDir = ".nodereel") {
+    this.workspaceDir = resolve(workspaceDir);
+    this.sqlite = new SqliteWorkspaceStore(this.workspaceDir);
+    this.cas = new DiskCasStore(this.workspaceDir, this.sqlite);
+    this.mediaExecutor = new NodeMediaExecutor(this.workspaceDir);
+    this.aiClient = new ByokAiClient();
+    this.artifactWriter = new DiskArtifactWriter(this.workspaceDir);
+  }
+
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    await this.sqlite.init();
+    this.initialized = true;
+  }
+
+  close(): void {
+    this.sqlite.close();
+    this.initialized = false;
+  }
+
+  listTemplates(): WorkflowDocument[] {
+    const dir = join(PACKAGE_ROOT, "templates");
+    if (existsSync(dir)) {
+      const files = readdirSync(dir)
+        .filter((f) => f.endsWith(".nodereel.json"))
+        .sort();
+      if (files.length > 0) {
+        const loaded: WorkflowDocument[] = [];
+        for (const file of files) {
+          try {
+            loaded.push(JSON.parse(readFileSync(join(dir, file), "utf8")) as WorkflowDocument);
+          } catch {
+            // Skip malformed file and rely on builtin fallback below if needed
+          }
+        }
+        if (loaded.length > 0) {
+          // Put ai-short-drama first to match default studio template order
+          return loaded.sort((a, b) => {
+            if (a.id === "ai-short-drama") return -1;
+            if (b.id === "ai-short-drama") return 1;
+            return a.id.localeCompare(b.id);
+          });
+        }
+      }
+    }
+    return BUILTIN_TEMPLATES.map((t) => structuredClone(t));
+  }
+
+  getTemplate(id: string): WorkflowDocument | undefined {
+    return this.listTemplates().find((t) => t.id === id);
+  }
+
+  async runWorkflow(
+    workflow: WorkflowDocument,
+    options: Omit<
+      ExecuteWorkflowOptions,
+      "cas" | "mode" | "mediaExecutor" | "aiClient" | "artifactWriter"
+    > = {}
+  ): Promise<RunRecord> {
+    await this.init();
+    const events: RunEvent[] = [];
+    const run = await executeWorkflow(workflow, {
+      ...options,
+      cas: this.cas,
+      mode: "local",
+      mediaExecutor: this.mediaExecutor,
+      aiClient: this.aiClient,
+      artifactWriter: this.artifactWriter,
+      onEvent: (ev) => {
+        events.push(ev);
+        options.onEvent?.(ev);
+      },
+    });
+    this.sqlite.saveRun(run);
+    return run;
+  }
+
+  async runBatch(
+    workflow: WorkflowDocument,
+    options: Omit<
+      BatchMatrixOptions,
+      "cas" | "mode" | "mediaExecutor" | "aiClient" | "artifactWriter"
+    > & { resumeBatchId?: string } = {}
+  ): Promise<BatchMatrixRecord> {
+    await this.init();
+    const previousBatch = options.resumeBatchId
+      ? this.sqlite.getBatchRun(options.resumeBatchId) ?? undefined
+      : options.previousBatch;
+
+    const batch = await runBatchMatrix(workflow, {
+      ...options,
+      previousBatch,
+      cas: this.cas,
+      mode: "local",
+      mediaExecutor: this.mediaExecutor,
+      aiClient: this.aiClient,
+      artifactWriter: this.artifactWriter,
+    });
+    this.sqlite.saveBatchRun(batch);
+    return batch;
+  }
+
+  async getCacheStats(): Promise<CacheStats> {
+    await this.init();
+    return this.cas.stats();
+  }
+
+  async pruneCache(options: PruneOptions = {}): Promise<PruneResult> {
+    await this.init();
+    return this.cas.prune(options);
+  }
+}

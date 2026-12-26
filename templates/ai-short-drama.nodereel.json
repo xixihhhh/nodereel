@@ -1,0 +1,323 @@
+{
+  "id": "ai-short-drama",
+  "name": "AI Short-Drama Pipeline",
+  "nameZh": "AI 短剧工业化流水线",
+  "description": "Premise → AI Script & Shot List → Keyframe Art + Motion Clip + TTS Voiceover + LUFS Mastering → Burned Captions → Shot Manifest v1.0 + DaVinci Resolve FCPXML v1.10 + ZIP Bundle.",
+  "descriptionZh": "一句话创意 → 多镜头分镜编剧 → 关键帧生图 + 视频生成 + 配音与响度对齐 → 硬字幕烧录 → shot-manifest v1.0 + DaVinci Resolve FCPXML v1.10 一键导出。",
+  "version": "1.0.0",
+  "schemaVersion": "1.0",
+  "tags": [
+    "short-drama",
+    "ai-video",
+    "fcpxml",
+    "shot-manifest",
+    "byok"
+  ],
+  "viewport": {
+    "x": 40,
+    "y": 40,
+    "zoom": 0.85
+  },
+  "batchSampleCsv": "episode,premise,tone\nEP01,Midnight ramen chef discovers a time-looping cassette in Neo-Tokyo,neo-noir 35mm anamorphic\nEP02,Rooftop courier intercepts a glowing memory chip during monsoon rain,cyber-tokyo tungsten teal\nEP03,Clockmaker repairs a pocket watch that rewinds 30 seconds of regret,warm amber kodak 2383",
+  "batchSampleVariants": [
+    {
+      "id": "cinematic_16_9",
+      "label": "16:9 Cinema",
+      "overrides": {
+        "aspect": "16:9",
+        "aspectRatio": "16:9"
+      }
+    },
+    {
+      "id": "vertical_9_16",
+      "label": "9:16 Drama",
+      "overrides": {
+        "aspect": "9:16",
+        "aspectRatio": "9:16"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "premise_in",
+      "type": "input.text",
+      "label": "Episode Premise",
+      "position": {
+        "x": 60,
+        "y": 240
+      },
+      "params": {
+        "text": "Midnight ramen chef discovers a time-looping cassette tape in rain-soaked Shinjuku."
+      }
+    },
+    {
+      "id": "script_gen",
+      "type": "llm.script_writer",
+      "label": "Drama Script & Shots",
+      "position": {
+        "x": 370,
+        "y": 240
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "shotCount": 4,
+        "tone": "neo-noir cinematic 35mm anamorphic"
+      }
+    },
+    {
+      "id": "prompt_polish",
+      "type": "prompt.expand",
+      "label": "Cinema Prompt Polish",
+      "position": {
+        "x": 700,
+        "y": 80
+      },
+      "params": {
+        "provider": "openai",
+        "style": "neo-noir 35mm anamorphic, rain bokeh, tungsten amber rim light",
+        "camera": "35mm T1.5 slow dolly-in"
+      }
+    },
+    {
+      "id": "keyframe_art",
+      "type": "image.generate",
+      "label": "Hero Keyframe",
+      "position": {
+        "x": 1020,
+        "y": 80
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-image-1",
+        "aspect": "16:9",
+        "seed": 2049
+      }
+    },
+    {
+      "id": "shot_video",
+      "type": "video.generate",
+      "label": "Animate Hero Shot",
+      "position": {
+        "x": 1340,
+        "y": 80
+      },
+      "params": {
+        "provider": "openai",
+        "model": "seedance-2.5",
+        "durationSec": 5,
+        "fps": 24,
+        "cameraMotion": "cinematic slow dolly-in"
+      }
+    },
+    {
+      "id": "voice_tts",
+      "type": "tts.synthesize",
+      "label": "Narrator Voiceover",
+      "position": {
+        "x": 700,
+        "y": 390
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-4o-mini-tts",
+        "voice": "onyx",
+        "language": "en-US",
+        "speed": 1
+      }
+    },
+    {
+      "id": "audio_lufs",
+      "type": "audio.normalize_lufs",
+      "label": "Master -14 LUFS",
+      "position": {
+        "x": 1020,
+        "y": 390
+      },
+      "params": {
+        "targetLufs": -14,
+        "truePeakDb": -1.5
+      }
+    },
+    {
+      "id": "asr_subs",
+      "type": "asr.transcribe",
+      "label": "Timecoded Subtitles",
+      "position": {
+        "x": 1340,
+        "y": 390
+      },
+      "params": {
+        "provider": "openai",
+        "model": "whisper-1",
+        "language": "en"
+      }
+    },
+    {
+      "id": "burn_captions",
+      "type": "video.burn_subtitles",
+      "label": "Burn Cinema Captions",
+      "position": {
+        "x": 1680,
+        "y": 120
+      },
+      "params": {
+        "fontSize": 42,
+        "marginBottom": 88,
+        "stylePreset": "cinema_gold"
+      }
+    },
+    {
+      "id": "shot_manifest",
+      "type": "ecosystem.shot_manifest",
+      "label": "Shot Manifest v1.0",
+      "position": {
+        "x": 1680,
+        "y": 360
+      },
+      "params": {
+        "title": "Midnight Cassette EP01",
+        "fps": 24,
+        "aspectRatio": "16:9"
+      }
+    },
+    {
+      "id": "fcpxml_out",
+      "type": "ecosystem.cutbridge_fcpxml",
+      "label": "DaVinci FCPXML v1.10",
+      "position": {
+        "x": 2010,
+        "y": 360
+      },
+      "params": {
+        "projectTitle": "Midnight_Cassette_EP01"
+      }
+    },
+    {
+      "id": "deliverable_zip",
+      "type": "output.zip_bundle",
+      "label": "Export Master Bundle",
+      "position": {
+        "x": 2330,
+        "y": 230
+      },
+      "params": {
+        "bundleName": "short-drama-ep01-master.zip"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "premise_in",
+      "sourcePort": "text",
+      "target": "script_gen",
+      "targetPort": "premise"
+    },
+    {
+      "id": "e2",
+      "source": "script_gen",
+      "sourcePort": "script",
+      "target": "prompt_polish",
+      "targetPort": "brief"
+    },
+    {
+      "id": "e3",
+      "source": "prompt_polish",
+      "sourcePort": "prompt",
+      "target": "keyframe_art",
+      "targetPort": "prompt"
+    },
+    {
+      "id": "e4",
+      "source": "keyframe_art",
+      "sourcePort": "image",
+      "target": "shot_video",
+      "targetPort": "keyframe"
+    },
+    {
+      "id": "e5",
+      "source": "prompt_polish",
+      "sourcePort": "prompt",
+      "target": "shot_video",
+      "targetPort": "prompt"
+    },
+    {
+      "id": "e6",
+      "source": "script_gen",
+      "sourcePort": "script",
+      "target": "voice_tts",
+      "targetPort": "text"
+    },
+    {
+      "id": "e7",
+      "source": "voice_tts",
+      "sourcePort": "audio",
+      "target": "audio_lufs",
+      "targetPort": "audio"
+    },
+    {
+      "id": "e8",
+      "source": "audio_lufs",
+      "sourcePort": "audio",
+      "target": "asr_subs",
+      "targetPort": "audio"
+    },
+    {
+      "id": "e9",
+      "source": "shot_video",
+      "sourcePort": "video",
+      "target": "burn_captions",
+      "targetPort": "video"
+    },
+    {
+      "id": "e10",
+      "source": "asr_subs",
+      "sourcePort": "subtitle",
+      "target": "burn_captions",
+      "targetPort": "subtitle"
+    },
+    {
+      "id": "e11",
+      "source": "script_gen",
+      "sourcePort": "shots",
+      "target": "shot_manifest",
+      "targetPort": "shots"
+    },
+    {
+      "id": "e12",
+      "source": "shot_video",
+      "sourcePort": "video",
+      "target": "shot_manifest",
+      "targetPort": "video"
+    },
+    {
+      "id": "e13",
+      "source": "asr_subs",
+      "sourcePort": "subtitle",
+      "target": "shot_manifest",
+      "targetPort": "subtitle"
+    },
+    {
+      "id": "e14",
+      "source": "shot_manifest",
+      "sourcePort": "manifest",
+      "target": "fcpxml_out",
+      "targetPort": "manifest"
+    },
+    {
+      "id": "e15",
+      "source": "burn_captions",
+      "sourcePort": "video",
+      "target": "deliverable_zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "e16",
+      "source": "fcpxml_out",
+      "sourcePort": "fcpxml",
+      "target": "deliverable_zip",
+      "targetPort": "manifest"
+    }
+  ]
+}

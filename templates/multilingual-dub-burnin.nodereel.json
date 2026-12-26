@@ -1,0 +1,227 @@
+{
+  "id": "multilingual-dub-burnin",
+  "name": "Multilingual Dub & Burn-In",
+  "nameZh": "多语种出海配音与烧录流水线",
+  "description": "Source Video → Extract Audio → ASR Transcribe → LLM Translate → Localized TTS Dub + Sidechain BGM Ducking → Burn Localized Subtitles → Export FCPXML + Bundle.",
+  "descriptionZh": "源视频 → 提取原声 → ASR 转写 → 大模型本地化翻译 → 多语种配音 + 背景乐避让混音 → 烧录本地化字幕 → 导出交付包。",
+  "version": "1.0.0",
+  "schemaVersion": "1.0",
+  "tags": [
+    "localization",
+    "dubbing",
+    "tts",
+    "subtitles",
+    "ffmpeg"
+  ],
+  "viewport": {
+    "x": 40,
+    "y": 60,
+    "zoom": 0.85
+  },
+  "batchSampleCsv": "locale,language,voice\nJP,ja-JP,shimmer\nES,es-ES,nova\nDE,de-DE,echo",
+  "batchSampleVariants": [
+    {
+      "id": "dub_ja",
+      "label": "Japanese (ja-JP)",
+      "overrides": {
+        "language": "ja-JP",
+        "voice": "shimmer"
+      }
+    },
+    {
+      "id": "dub_es",
+      "label": "Spanish (es-ES)",
+      "overrides": {
+        "language": "es-ES",
+        "voice": "nova"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "src_video",
+      "type": "input.media",
+      "label": "Source Master Video",
+      "position": {
+        "x": 60,
+        "y": 200
+      },
+      "params": {
+        "filePath": "product_launch_en.mp4",
+        "mediaKind": "video",
+        "durationSec": 24,
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "id": "src_audio",
+      "type": "video.extract_audio",
+      "label": "Extract Original Audio",
+      "position": {
+        "x": 370,
+        "y": 290
+      },
+      "params": {
+        "format": "wav",
+        "sampleRate": 48000
+      }
+    },
+    {
+      "id": "src_asr",
+      "type": "asr.transcribe",
+      "label": "Extract Source Script",
+      "position": {
+        "x": 680,
+        "y": 290
+      },
+      "params": {
+        "provider": "openai",
+        "model": "whisper-1",
+        "language": "en"
+      }
+    },
+    {
+      "id": "translate_llm",
+      "type": "llm.prompt",
+      "label": "Localize Copy",
+      "position": {
+        "x": 990,
+        "y": 290
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "system": "Translate and adapt video narration preserving timing rhythm and punchy creator phrasing.",
+        "temperature": 0.4
+      }
+    },
+    {
+      "id": "dub_tts",
+      "type": "tts.synthesize",
+      "label": "Localized Voice Dub",
+      "position": {
+        "x": 1300,
+        "y": 360
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-4o-mini-tts",
+        "voice": "shimmer",
+        "language": "ja-JP",
+        "speed": 1.05
+      }
+    },
+    {
+      "id": "duck_mix",
+      "type": "audio.mix_duck",
+      "label": "Duck BGM Under Dub",
+      "position": {
+        "x": 1610,
+        "y": 360
+      },
+      "params": {
+        "duckDb": -14,
+        "musicGainDb": -10
+      }
+    },
+    {
+      "id": "burn_localized",
+      "type": "video.burn_subtitles",
+      "label": "Burn Localized Subs",
+      "position": {
+        "x": 1610,
+        "y": 120
+      },
+      "params": {
+        "fontSize": 40,
+        "marginBottom": 80,
+        "stylePreset": "clean_box"
+      }
+    },
+    {
+      "id": "export_dub_zip",
+      "type": "output.zip_bundle",
+      "label": "Export Dubbed Master",
+      "position": {
+        "x": 1940,
+        "y": 220
+      },
+      "params": {
+        "bundleName": "multilingual-dub-pack.zip"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "src_video",
+      "sourcePort": "video",
+      "target": "src_audio",
+      "targetPort": "video"
+    },
+    {
+      "id": "e2",
+      "source": "src_audio",
+      "sourcePort": "audio",
+      "target": "src_asr",
+      "targetPort": "audio"
+    },
+    {
+      "id": "e3",
+      "source": "src_asr",
+      "sourcePort": "transcript",
+      "target": "translate_llm",
+      "targetPort": "prompt"
+    },
+    {
+      "id": "e4",
+      "source": "translate_llm",
+      "sourcePort": "text",
+      "target": "dub_tts",
+      "targetPort": "text"
+    },
+    {
+      "id": "e5",
+      "source": "dub_tts",
+      "sourcePort": "audio",
+      "target": "duck_mix",
+      "targetPort": "voice"
+    },
+    {
+      "id": "e6",
+      "source": "src_audio",
+      "sourcePort": "audio",
+      "target": "duck_mix",
+      "targetPort": "music"
+    },
+    {
+      "id": "e7",
+      "source": "src_video",
+      "sourcePort": "video",
+      "target": "burn_localized",
+      "targetPort": "video"
+    },
+    {
+      "id": "e8",
+      "source": "translate_llm",
+      "sourcePort": "text",
+      "target": "burn_localized",
+      "targetPort": "subtitle"
+    },
+    {
+      "id": "e9",
+      "source": "burn_localized",
+      "sourcePort": "video",
+      "target": "export_dub_zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "e10",
+      "source": "duck_mix",
+      "sourcePort": "audio",
+      "target": "export_dub_zip",
+      "targetPort": "assets"
+    }
+  ]
+}

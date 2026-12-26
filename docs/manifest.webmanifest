@@ -1,0 +1,35 @@
+{
+  "name": "NodeReel — Local-First Multimodal Node Workflow OS",
+  "short_name": "NodeReel",
+  "description": "60fps infinite multimodal node canvas, SQLite + SHA-256 content-addressed cache, 42+ FFmpeg/BYOK AI/batch nodes, DaVinci Resolve FCPXML, CLI & MCP server.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0B0D10",
+  "theme_color": "#0B0D10",
+  "categories": ["productivity", "multimedia", "developer tools"],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": {
+        "application/json": [".nodereel.json", ".json"],
+        "application/vnd.nodereel+json": [".nodereel.json"]
+      }
+    }
+  ],
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

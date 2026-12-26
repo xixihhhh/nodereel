@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20, 22]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build core & Studio PWA
+        run: npm run build
+
+      - name: Run full test suite
+        run: npm test
+
+      - name: CLI & CAS Cache smoke test
+        shell: bash
+        run: |
+          SMOKE_WS=$(node -e "const fs=require('fs'),os=require('os'),path=require('path');const d=path.join(os.tmpdir(),'nodereel-ci-smoke');fs.rmSync(d,{recursive:true,force:true});fs.mkdirSync(d,{recursive:true});console.log(d.replace(/\\\\/g,'/'));")
+          VER=$(node dist/cli/index.js --version)
+          test "$VER" = "0.1.0"
+          node dist/cli/index.js nodes --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<42) process.exit(1);"
+          node dist/cli/index.js templates --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<5) process.exit(1);"
+          node dist/cli/index.js validate ai-short-drama
+          node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheMisses<12) process.exit(1);"
+          node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheHits<12) process.exit(1);"
+          node dist/cli/index.js cache stats --workspace "$SMOKE_WS" --json | node -e "const s=JSON.parse(require('fs').readFileSync(0,'utf8')); if(s.totalHits<12) process.exit(1);"

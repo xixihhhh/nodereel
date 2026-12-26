@@ -1,0 +1,92 @@
+{
+  "name": "nodereel",
+  "version": "0.1.0",
+  "description": "Local-first multimodal node workflow OS — 60fps infinite canvas, SQLite + SHA-256 content-addressed cache, 42+ FFmpeg/BYOK AI/batch nodes, CLI & MCP server.",
+  "type": "module",
+  "license": "MIT",
+  "author": "xixihhhh",
+  "homepage": "https://xixihhhh.github.io/nodereel/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xixihhhh/nodereel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/xixihhhh/nodereel/issues"
+  },
+  "keywords": [
+    "node-workflow",
+    "multimodal",
+    "comfyui",
+    "n8n",
+    "weavy",
+    "video-pipeline",
+    "ffmpeg",
+    "dag-engine",
+    "content-addressed-cache",
+    "sqlite",
+    "byok",
+    "ai-video",
+    "shot-manifest",
+    "fcpxml",
+    "mcp",
+    "mcp-server",
+    "cli",
+    "local-first"
+  ],
+  "bin": {
+    "nodereel": "./dist/cli/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser-engine.d.ts",
+      "import": "./dist/browser-engine.js"
+    }
+  },
+  "files": [
+    "dist",
+    "templates",
+    "docs",
+    "skills",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.core.json --noEmit && tsc --noEmit",
+    "build:core": "tsc -p tsconfig.core.json && node -e \"import('node:fs').then(fs=>{const p='dist/cli/index.js';if(fs.existsSync(p))fs.chmodSync(p,0o755);})\"",
+    "build:web": "vite build --config web/vite.config.ts && node scripts/postbuild-pwa.mjs",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "npm run build:core && npm run build:web",
+    "test": "vitest run",
+    "test:core": "vitest run tests/core",
+    "test:web": "vitest run tests/web",
+    "test:watch": "vitest",
+    "studio": "npm run build:core && node dist/cli/index.js studio",
+    "mcp": "npm run build:core && node dist/cli/index.js mcp"
+  },
+  "dependencies": {
+    "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "@types/react": "^18.3.20",
+    "@types/react-dom": "^18.3.7",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "lucide-react": "^0.475.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.8.0",
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2"
+  }
+}

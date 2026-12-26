@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>404 — NodeReel Studio</title>
+    <meta name="theme-color" content="#0B0D10" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <style>
+      :root {
+        --bg: #0b0d10;
+        --card: #14171d;
+        --inset: #191e27;
+        --border: #262e3c;
+        --ink: #f1f5f9;
+        --muted: #94a3b8;
+        --signal: #ff4d2e;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--bg);
+        background-image: radial-gradient(circle, #1e232d 1.2px, transparent 1.2px);
+        background-size: 24px 24px;
+        color: var(--ink);
+        font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 500px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 24px;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 14px;
+        margin-bottom: 16px;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        font-weight: 700;
+        font-size: 14px;
+      }
+      .pill {
+        font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        color: #fdba74;
+        background: rgba(255, 77, 46, 0.14);
+        border: 1px solid rgba(255, 77, 46, 0.45);
+        border-radius: 4px;
+        padding: 2px 8px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 19px;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 10px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      .actions {
+        margin-top: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 36px;
+        padding: 0 14px;
+        border-radius: 6px;
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid var(--border);
+        background: var(--inset);
+        color: var(--ink);
+      }
+      .btn-primary {
+        background: var(--signal);
+        border-color: var(--signal);
+        color: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="head">
+        <span class="brand">
+          <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#0B0D10" stroke="#262E3C" stroke-width="1.5" />
+            <path d="M9 11 C15 11, 17 21, 23 21" stroke="#FF4D2E" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M9 21 C15 21, 17 11, 23 11" stroke="#3B82F6" stroke-width="2" stroke-linecap="round" />
+            <circle cx="9" cy="11" r="2.8" fill="#F59E0B" />
+            <circle cx="9" cy="21" r="2.8" fill="#10B981" />
+            <circle cx="23" cy="11" r="2.8" fill="#3B82F6" />
+            <circle cx="23" cy="21" r="2.8" fill="#FF4D2E" />
+          </svg>
+          <span>NodeReel Studio</span>
+        </span>
+        <span class="pill">404</span>
+      </div>
+      <h1>Node Route Not Found · 节点路径不存在</h1>
+      <p>The canvas URL you requested does not exist. Return to NodeReel Studio to run multimodal DAG pipelines 100% locally.</p>
+      <p>访问的地址不存在或已迁移，点击下方返回 NodeReel 本地多模态节点工作台。</p>
+      <div class="actions">
+        <a id="home-link" class="btn btn-primary" href="./">Open NodeReel Studio / 返回工作台</a>
+        <a class="btn" href="https://github.com/xixihhhh/nodereel" rel="noopener noreferrer">GitHub</a>
+      </div>
+      <script>
+        (function () {
+          var a = document.getElementById("home-link");
+          if (a && window.location.pathname.indexOf("/nodereel/") === 0) {
+            a.setAttribute("href", "/nodereel/");
+          }
+        })();
+      </script>
+    </main>
+  </body>
+</html>

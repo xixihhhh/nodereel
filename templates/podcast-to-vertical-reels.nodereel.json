@@ -1,0 +1,230 @@
+{
+  "id": "podcast-to-vertical-reels",
+  "name": "Podcast-to-Vertical-Reels",
+  "nameZh": "长播客转竖屏爆款短视频",
+  "description": "Long Video Input → Extract Audio → Silence Cut + LUFS Loudnorm → ASR Subtitles → HotClip Viral Hook Score → 9:16 Smart Reframe + Burned Reels Captions → Save.",
+  "descriptionZh": "长播客视频 → 分离音轨 → 自动气口静音切除 + 响度标准化 → 语音转字幕 → HotClip 爆款切片打分 → 9:16 竖屏裁切 + 烧录爆款字幕 → 导出成片。",
+  "version": "1.0.0",
+  "schemaVersion": "1.0",
+  "tags": [
+    "podcast",
+    "reels",
+    "hotclip",
+    "ffmpeg",
+    "9:16"
+  ],
+  "viewport": {
+    "x": 40,
+    "y": 50,
+    "zoom": 0.85
+  },
+  "nodes": [
+    {
+      "id": "podcast_in",
+      "type": "input.media",
+      "label": "Podcast Master Video",
+      "position": {
+        "x": 60,
+        "y": 220
+      },
+      "params": {
+        "filePath": "podcast_ep42_1080p.mp4",
+        "mediaKind": "video",
+        "durationSec": 45,
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "id": "extract_wav",
+      "type": "video.extract_audio",
+      "label": "Demux Studio Audio",
+      "position": {
+        "x": 370,
+        "y": 340
+      },
+      "params": {
+        "format": "wav",
+        "sampleRate": 48000
+      }
+    },
+    {
+      "id": "cut_dead_air",
+      "type": "audio.silence_cut",
+      "label": "Trim Dead Air",
+      "position": {
+        "x": 680,
+        "y": 340
+      },
+      "params": {
+        "thresholdDb": -35,
+        "minSilenceSec": 0.4
+      }
+    },
+    {
+      "id": "norm_voice",
+      "type": "audio.normalize_lufs",
+      "label": "Normalize -14 LUFS",
+      "position": {
+        "x": 990,
+        "y": 340
+      },
+      "params": {
+        "targetLufs": -14,
+        "truePeakDb": -1.5
+      }
+    },
+    {
+      "id": "whisper_asr",
+      "type": "asr.transcribe",
+      "label": "Transcribe SRT",
+      "position": {
+        "x": 1300,
+        "y": 340
+      },
+      "params": {
+        "provider": "openai",
+        "model": "whisper-1",
+        "language": "auto"
+      }
+    },
+    {
+      "id": "hotclip_rank",
+      "type": "ecosystem.hotclip_score",
+      "label": "HotClip Viral Score",
+      "position": {
+        "x": 1620,
+        "y": 390
+      },
+      "params": {
+        "targetLengthSec": 30,
+        "minScore": 80
+      }
+    },
+    {
+      "id": "trim_peak",
+      "type": "video.trim",
+      "label": "Cut Peak Highlight",
+      "position": {
+        "x": 680,
+        "y": 100
+      },
+      "params": {
+        "startSec": 0,
+        "endSec": 28,
+        "reencode": true
+      }
+    },
+    {
+      "id": "reframe_916",
+      "type": "video.resize_crop",
+      "label": "Reframe 9:16 Reels",
+      "position": {
+        "x": 1040,
+        "y": 100
+      },
+      "params": {
+        "aspect": "9:16",
+        "fitMode": "cover"
+      }
+    },
+    {
+      "id": "burn_reels",
+      "type": "video.burn_subtitles",
+      "label": "Burn Bold Captions",
+      "position": {
+        "x": 1620,
+        "y": 120
+      },
+      "params": {
+        "fontSize": 52,
+        "marginBottom": 180,
+        "stylePreset": "reels_bold"
+      }
+    },
+    {
+      "id": "save_reel",
+      "type": "output.save_asset",
+      "label": "Save Vertical Reel",
+      "position": {
+        "x": 1960,
+        "y": 200
+      },
+      "params": {
+        "filename": "podcast-ep42-viral-reel.mp4"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "podcast_in",
+      "sourcePort": "video",
+      "target": "extract_wav",
+      "targetPort": "video"
+    },
+    {
+      "id": "e2",
+      "source": "extract_wav",
+      "sourcePort": "audio",
+      "target": "cut_dead_air",
+      "targetPort": "audio"
+    },
+    {
+      "id": "e3",
+      "source": "cut_dead_air",
+      "sourcePort": "audio",
+      "target": "norm_voice",
+      "targetPort": "audio"
+    },
+    {
+      "id": "e4",
+      "source": "norm_voice",
+      "sourcePort": "audio",
+      "target": "whisper_asr",
+      "targetPort": "audio"
+    },
+    {
+      "id": "e5",
+      "source": "whisper_asr",
+      "sourcePort": "transcript",
+      "target": "hotclip_rank",
+      "targetPort": "transcript"
+    },
+    {
+      "id": "e6",
+      "source": "podcast_in",
+      "sourcePort": "video",
+      "target": "trim_peak",
+      "targetPort": "video"
+    },
+    {
+      "id": "e7",
+      "source": "trim_peak",
+      "sourcePort": "video",
+      "target": "reframe_916",
+      "targetPort": "video"
+    },
+    {
+      "id": "e8",
+      "source": "reframe_916",
+      "sourcePort": "video",
+      "target": "burn_reels",
+      "targetPort": "video"
+    },
+    {
+      "id": "e9",
+      "source": "whisper_asr",
+      "sourcePort": "subtitle",
+      "target": "burn_reels",
+      "targetPort": "subtitle"
+    },
+    {
+      "id": "e10",
+      "source": "burn_reels",
+      "sourcePort": "video",
+      "target": "save_reel",
+      "targetPort": "asset"
+    }
+  ]
+}

@@ -1,0 +1,595 @@
+/**
+ * Zero-dependency Stdio JSON-RPC 2.0 MCP Server (`nodereel mcp`).
+ * Exposes 10 composable workflow tools for AI coding & video agents (Claude Code, Codex, Cursor, OpenClaw):
+ *   1. list_nodes
+ *   2. list_templates
+ *   3. validate_workflow
+ *   4. run_workflow
+ *   5. run_batch_matrix
+ *   6. get_run_history
+ *   7. get_cache_stats
+ *   8. prune_cache
+ *   9. export_shot_manifest
+ *  10. export_fcpxml
+ */
+
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { BatchVariant, NodeCategoryId, WorkflowDocument } from "../types/graph.js";
+import { validateWorkflow } from "../engine/dag.js";
+import { NodeReelWorkspace } from "../engine/node-runtime.js";
+import { type UnifiedShotManifestV1, buildFcpxmlV110 } from "../nodes/ecosystem-nodes.js";
+import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
+
+export const MCP_PROTOCOL_VERSION = "2024-11-05";
+export const MCP_SERVER_NAME = "nodereel";
+export const MCP_SERVER_VERSION = "0.1.0";
+
+export interface JsonRpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface JsonRpcResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+export interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
+  {
+    name: "list_nodes",
+    description:
+      "List all 42+ NodeReel multimodal nodes with typed input/output ports, parameter schemas, estimated USD cost, and optional category filter (input, ai, video, audio_image, data_flow, ecosystem, output).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        category: { type: "string", description: "Optional category filter." },
+      },
+    },
+  },
+  {
+    name: "list_templates",
+    description:
+      "List all 5 built-in NodeReel production workflow templates (AI Short-Drama, E-Commerce Batch Ads, Podcast-to-Vertical-Reels, Multilingual Dub & Burn-In, A/B Thumbnail & Cover Factory).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        includeGraph: { type: "boolean", description: "Include full nodes/edges JSON (default false)." },
+      },
+    },
+  },
+  {
+    name: "validate_workflow",
+    description:
+      "Validate a NodeReel workflow JSON (from inline object, file path, or templateId) for port type compatibility, missing ports, and DAG cycles with exact cycle paths.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument object." },
+        workflowPath: { type: "string", description: "Path to a .nodereel.json workflow file." },
+        templateId: { type: "string", description: "Built-in template ID." },
+      },
+    },
+  },
+  {
+    name: "run_workflow",
+    description:
+      "Execute a NodeReel workflow DAG with SHA-256 content-addressed caching (CAS), SQLite persistence, optional partial re-execution (`fromNodeId`), and dry-run fixture mode.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument object." },
+        workflowPath: { type: "string", description: "Path to .nodereel.json file." },
+        templateId: { type: "string", description: "Built-in template ID (e.g., ai-short-drama)." },
+        dryRun: { type: "boolean", description: "Run without paid API calls / external media (default true)." },
+        fromNodeId: { type: "string", description: "Optional node ID to invalidate and re-execute downstream from." },
+        maxConcurrency: { type: "number", description: "Parallel worker pool size (default 4)." },
+      },
+    },
+  },
+  {
+    name: "run_batch_matrix",
+    description:
+      "Execute a CSV/JSON batch matrix fan-out (rows × variants) with shared CAS deduplication and resume-from-failure support.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument object." },
+        workflowPath: { type: "string", description: "Path to .nodereel.json file." },
+        templateId: { type: "string", description: "Built-in template ID (e.g., ecommerce-batch-ads)." },
+        csv: { type: "string", description: "Inline CSV table string." },
+        csvPath: { type: "string", description: "Path to CSV file on disk." },
+        rows: { type: "array", items: { type: "object" }, description: "JSON array of row objects." },
+        variants: { type: "array", items: { type: "object" }, description: "Array of { id, label, overrides } variants." },
+        resumeBatchId: { type: "string", description: "Optional previous batch ID to resume failed/unrun jobs." },
+        dryRun: { type: "boolean", description: "Dry-run mode (default true)." },
+      },
+    },
+  },
+  {
+    name: "get_run_history",
+    description:
+      "Retrieve recent workflow execution runs from the local SQLite workspace database with cache hit/miss counts, latency, and USD cost saved.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "number", description: "Max runs to return (default 20)." },
+        workflowId: { type: "string", description: "Optional workflowId filter." },
+      },
+    },
+  },
+  {
+    name: "get_cache_stats",
+    description:
+      "Inspect SHA-256 Content-Addressed Storage (CAS) statistics: artifact count, bytes used, hit rate %, cumulative USD saved, and breakdown by node type.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    name: "prune_cache",
+    description:
+      "Prune local CAS cache entries by age (`maxAgeDays`), LRU byte budget (`maxBytes`), or wipe all (`clearAll: true`).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        maxAgeDays: { type: "number", description: "Remove entries not accessed in the last N days." },
+        maxBytes: { type: "number", description: "Evict LRU entries until cache fits within byte cap." },
+        clearAll: { type: "boolean", description: "Clear all cached artifacts." },
+      },
+    },
+  },
+  {
+    name: "export_shot_manifest",
+    description:
+      "Run or inspect a workflow and emit a canonical `shot-manifest.json` v1.0 interoperable with xixihhhh/cutbridge, hotclip, and clipforge.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument." },
+        workflowPath: { type: "string", description: "Path to .nodereel.json file." },
+        templateId: { type: "string", description: "Template ID (default: ai-short-drama)." },
+        outputPath: { type: "string", description: "Optional disk path to write shot-manifest.json." },
+        dryRun: { type: "boolean", description: "Dry-run mode (default true)." },
+      },
+    },
+  },
+  {
+    name: "export_fcpxml",
+    description:
+      "Compile a workflow timeline or shot-manifest v1.0 into DaVinci Resolve & Final Cut Pro compliant FCPXML v1.10.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument." },
+        workflowPath: { type: "string", description: "Path to .nodereel.json file." },
+        templateId: { type: "string", description: "Template ID (default: ai-short-drama)." },
+        projectTitle: { type: "string", description: "Sequence/Project name in FCPXML." },
+        outputPath: { type: "string", description: "Optional disk path to write .fcpxml file." },
+        dryRun: { type: "boolean", description: "Dry-run mode (default true)." },
+      },
+    },
+  },
+] as const;
+
+function resolveWorkflowArg(
+  workspace: NodeReelWorkspace,
+  args: Record<string, unknown>,
+  defaultTemplateId?: string
+): WorkflowDocument {
+  if (args.workflow && typeof args.workflow === "object") {
+    return args.workflow as WorkflowDocument;
+  }
+  if (typeof args.workflowPath === "string" && args.workflowPath.trim()) {
+    const abs = resolve(args.workflowPath);
+    if (!existsSync(abs)) {
+      throw new Error(`Workflow file not found: ${abs}`);
+    }
+    return JSON.parse(readFileSync(abs, "utf8")) as WorkflowDocument;
+  }
+  const tplId =
+    typeof args.templateId === "string" && args.templateId.trim()
+      ? args.templateId.trim()
+      : defaultTemplateId;
+  if (tplId) {
+    const found = workspace.getTemplate(tplId) ?? workspace.sqlite.getWorkflow(tplId);
+    if (!found) {
+      throw new Error(`Template or workflow "${tplId}" not found.`);
+    }
+    return found;
+  }
+  throw new Error("Provide `workflow`, `workflowPath`, or `templateId`.");
+}
+
+function toolResult(
+  payload: unknown,
+  isError = false
+): { content: Array<{ type: "text"; text: string }>; isError: boolean } {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: typeof payload === "string" ? payload : JSON.stringify(payload, null, 2),
+      },
+    ],
+    isError,
+  };
+}
+
+export async function executeMcpTool(
+  workspace: NodeReelWorkspace,
+  name: string,
+  args: Record<string, unknown> = {}
+): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
+  await workspace.init();
+
+  switch (name) {
+    case "list_nodes": {
+      const cat = typeof args.category === "string" ? (args.category as NodeCategoryId) : undefined;
+      const nodes = getNodesByCategory(cat);
+      return toolResult({ count: nodes.length, nodes });
+    }
+
+    case "list_templates": {
+      const includeGraph = Boolean(args.includeGraph);
+      const templates = workspace.listTemplates();
+      return toolResult({
+        count: templates.length,
+        templates: includeGraph
+          ? templates
+          : templates.map((t) => ({
+              id: t.id,
+              name: t.name,
+              nameZh: t.nameZh,
+              description: t.description,
+              nodeCount: t.nodes.length,
+              edgeCount: t.edges.length,
+              tags: t.tags ?? [],
+            })),
+      });
+    }
+
+    case "validate_workflow": {
+      const wf = resolveWorkflowArg(workspace, args);
+      const result = validateWorkflow(wf, NODE_REGISTRY);
+      return toolResult(result);
+    }
+
+    case "run_workflow": {
+      const wf = resolveWorkflowArg(workspace, args, "ai-short-drama");
+      const run = await workspace.runWorkflow(wf, {
+        dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
+        fromNodeId: typeof args.fromNodeId === "string" ? args.fromNodeId : undefined,
+        maxConcurrency: typeof args.maxConcurrency === "number" ? args.maxConcurrency : 4,
+      });
+      return toolResult({
+        runId: run.id,
+        workflowId: run.workflowId,
+        status: run.status,
+        durationMs: run.durationMs,
+        totalNodes: run.totalNodes,
+        cacheHits: run.cacheHits,
+        cacheMisses: run.cacheMisses,
+        costUsd: run.costUsd,
+        costSavedUsd: run.costSavedUsd,
+        error: run.error,
+        nodes: run.nodeRuns.map((n) => ({
+          nodeId: n.nodeId,
+          type: n.nodeType,
+          status: n.status,
+          cacheHit: n.cacheHit,
+          durationMs: n.durationMs,
+          costUsd: n.costUsd,
+          costSavedUsd: n.costSavedUsd,
+          summary: n.preview?.summary,
+        })),
+      });
+    }
+
+    case "run_batch_matrix": {
+      const wf = resolveWorkflowArg(workspace, args, "ecommerce-batch-ads");
+      let csv = typeof args.csv === "string" ? args.csv : undefined;
+      if (!csv && typeof args.csvPath === "string" && args.csvPath.trim()) {
+        csv = readFileSync(resolve(args.csvPath), "utf8");
+      }
+      const batch = await workspace.runBatch(wf, {
+        csv,
+        rows: Array.isArray(args.rows) ? (args.rows as Array<Record<string, unknown>>) : undefined,
+        variants: Array.isArray(args.variants) ? (args.variants as BatchVariant[]) : undefined,
+        resumeBatchId: typeof args.resumeBatchId === "string" ? args.resumeBatchId : undefined,
+        dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
+      });
+      return toolResult({
+        batchId: batch.id,
+        status: batch.status,
+        totalJobs: batch.totalJobs,
+        completedJobs: batch.completedJobs,
+        failedJobs: batch.failedJobs,
+        cacheHits: batch.cacheHits,
+        cacheMisses: batch.cacheMisses,
+        costUsd: batch.costUsd,
+        costSavedUsd: batch.costSavedUsd,
+        results: batch.results,
+      });
+    }
+
+    case "get_run_history": {
+      const limit = typeof args.limit === "number" ? args.limit : 20;
+      const workflowId = typeof args.workflowId === "string" ? args.workflowId : undefined;
+      const runs = workspace.sqlite.listRuns(limit, workflowId);
+      return toolResult({
+        count: runs.length,
+        runs: runs.map((r) => ({
+          id: r.id,
+          workflowId: r.workflowId,
+          workflowName: r.workflowName,
+          status: r.status,
+          startedAt: r.startedAt,
+          durationMs: r.durationMs,
+          cacheHits: r.cacheHits,
+          cacheMisses: r.cacheMisses,
+          costUsd: r.costUsd,
+          costSavedUsd: r.costSavedUsd,
+        })),
+      });
+    }
+
+    case "get_cache_stats": {
+      const stats = await workspace.getCacheStats();
+      return toolResult(stats);
+    }
+
+    case "prune_cache": {
+      const result = await workspace.pruneCache({
+        clearAll: Boolean(args.clearAll),
+        maxAgeDays: typeof args.maxAgeDays === "number" ? args.maxAgeDays : undefined,
+        maxBytes: typeof args.maxBytes === "number" ? args.maxBytes : undefined,
+      });
+      return toolResult(result);
+    }
+
+    case "export_shot_manifest": {
+      const wf = resolveWorkflowArg(workspace, args, "ai-short-drama");
+      const run = await workspace.runWorkflow(wf, {
+        dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
+      });
+      const manifestNode = run.nodeRuns.find((n) => n.nodeType === "ecosystem.shot_manifest");
+      let manifest = manifestNode?.outputs?.manifest?.data as UnifiedShotManifestV1 | undefined;
+      if (!manifest) {
+        manifest = {
+          schema_version: "1.0",
+          source_tool: "nodereel",
+          generated_at: new Date().toISOString(),
+          project_id: run.id,
+          title: wf.name,
+          fps: 24,
+          aspect_ratio: "16:9",
+          tracks: [{ id: "v1", kind: "video", name: "Primary Video" }],
+          shots: [
+            {
+              id: "S01",
+              title: wf.name,
+              source_uri: "media/shot_s01.mp4",
+              source_in_s: 0,
+              source_out_s: 6,
+              timeline_in_s: 0,
+              timeline_out_s: 6,
+              speed: 1,
+              transition_in: null,
+              transition_out: null,
+              prompt: wf.description,
+              hook: null,
+              score: 90,
+              subtitles: [],
+            },
+          ],
+          metadata: { workflowId: wf.id },
+        };
+      }
+      if (typeof args.outputPath === "string" && args.outputPath.trim()) {
+        writeFileSync(resolve(args.outputPath), JSON.stringify(manifest, null, 2), "utf8");
+      }
+      return toolResult(manifest);
+    }
+
+    case "export_fcpxml": {
+      const wf = resolveWorkflowArg(workspace, args, "ai-short-drama");
+      const run = await workspace.runWorkflow(wf, {
+        dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
+      });
+      const fcpxmlNode = run.nodeRuns.find((n) => n.nodeType === "ecosystem.cutbridge_fcpxml");
+      let xml = fcpxmlNode?.outputs?.fcpxml?.text;
+      if (!xml) {
+        const manifestNode = run.nodeRuns.find((n) => n.nodeType === "ecosystem.shot_manifest");
+        const manifest = (manifestNode?.outputs?.manifest?.data as UnifiedShotManifestV1) ?? {
+          schema_version: "1.0",
+          source_tool: "nodereel",
+          generated_at: new Date().toISOString(),
+          project_id: run.id,
+          title: wf.name,
+          fps: 24,
+          aspect_ratio: "16:9",
+          tracks: [{ id: "v1", kind: "video", name: "Primary Video" }],
+          shots: [
+            {
+              id: "S01",
+              title: wf.name,
+              source_uri: "media/shot_s01.mp4",
+              source_in_s: 0,
+              source_out_s: 6,
+              timeline_in_s: 0,
+              timeline_out_s: 6,
+              speed: 1,
+              transition_in: null,
+              transition_out: null,
+              prompt: null,
+              hook: null,
+              score: 90,
+              subtitles: [],
+            },
+          ],
+          metadata: {},
+        };
+        xml = buildFcpxmlV110(
+          manifest,
+          typeof args.projectTitle === "string" ? args.projectTitle : wf.name
+        );
+      }
+      if (typeof args.outputPath === "string" && args.outputPath.trim()) {
+        writeFileSync(resolve(args.outputPath), xml, "utf8");
+      }
+      return toolResult(xml);
+    }
+
+    default:
+      return toolResult({ error: `Unknown MCP tool "${name}"` }, true);
+  }
+}
+
+export async function handleMcpMessage(
+  msg: JsonRpcRequest,
+  workspace: NodeReelWorkspace
+): Promise<JsonRpcResponse | null> {
+  const id = msg.id ?? null;
+  const method = msg.method ?? "";
+
+  if (method === "notifications/initialized" || method === "notifications/cancelled") {
+    return null;
+  }
+
+  if (method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: { tools: {} },
+        serverInfo: {
+          name: MCP_SERVER_NAME,
+          version: MCP_SERVER_VERSION,
+        },
+      },
+    };
+  }
+
+  if (method === "ping") {
+    return { jsonrpc: "2.0", id, result: {} };
+  }
+
+  if (method === "tools/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: { tools: NODEREEL_MCP_TOOLS },
+    };
+  }
+
+  if (method === "tools/call") {
+    const params = msg.params ?? {};
+    const toolName = typeof params.name === "string" ? params.name : "";
+    const toolArgs =
+      params.arguments && typeof params.arguments === "object"
+        ? (params.arguments as Record<string, unknown>)
+        : {};
+    try {
+      const result = await executeMcpTool(workspace, toolName, toolArgs);
+      return { jsonrpc: "2.0", id, result };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: toolResult({ error: message }, true),
+      };
+    }
+  }
+
+  if (id === null) return null;
+  return {
+    jsonrpc: "2.0",
+    id,
+    error: { code: -32601, message: `Method not found: ${method}` },
+  };
+}
+
+/**
+ * Starts the stdio MCP JSON-RPC 2.0 server supporting BOTH newline-delimited JSON
+ * AND Content-Length framed messages seamlessly.
+ */
+export async function startMcpStdioServer(workspaceDir = ".nodereel"): Promise<void> {
+  const workspace = new NodeReelWorkspace(workspaceDir);
+  await workspace.init();
+
+  let buffer = Buffer.alloc(0);
+
+  const respond = (response: JsonRpcResponse, framed: boolean) => {
+    const payload = JSON.stringify(response);
+    if (framed) {
+      const bytes = Buffer.byteLength(payload, "utf8");
+      process.stdout.write(`Content-Length: ${bytes}\r\n\r\n${payload}`);
+    } else {
+      process.stdout.write(`${payload}\n`);
+    }
+  };
+
+  const processBuffer = async () => {
+    while (buffer.length > 0) {
+      // Check for Content-Length header framing
+      const headerStr = buffer.subarray(0, Math.min(buffer.length, 64)).toString("utf8");
+      if (/^Content-Length:\s*\d+/i.test(headerStr)) {
+        const sepIdx = buffer.indexOf("\r\n\r\n");
+        if (sepIdx === -1) return;
+        const headerBlock = buffer.subarray(0, sepIdx).toString("utf8");
+        const lenMatch = headerBlock.match(/Content-Length:\s*(\d+)/i);
+        const contentLength = lenMatch ? Number(lenMatch[1]) : 0;
+        const bodyStart = sepIdx + 4;
+        if (buffer.length < bodyStart + contentLength) return;
+        const body = buffer.subarray(bodyStart, bodyStart + contentLength).toString("utf8");
+        buffer = buffer.subarray(bodyStart + contentLength);
+        try {
+          const parsed = JSON.parse(body) as JsonRpcRequest;
+          const reply = await handleMcpMessage(parsed, workspace);
+          if (reply) respond(reply, true);
+        } catch {
+          respond({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, true);
+        }
+        continue;
+      }
+
+      // Otherwise parse newline-delimited JSON-RPC
+      const nlIdx = buffer.indexOf("\n");
+      if (nlIdx === -1) return;
+      const line = buffer.subarray(0, nlIdx).toString("utf8").trim();
+      buffer = buffer.subarray(nlIdx + 1);
+      if (!line) continue;
+      try {
+        const parsed = JSON.parse(line) as JsonRpcRequest;
+        const reply = await handleMcpMessage(parsed, workspace);
+        if (reply) respond(reply, false);
+      } catch {
+        respond({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, false);
+      }
+    }
+  };
+
+  process.stdin.on("data", (chunk: Buffer | string) => {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
+    buffer = Buffer.concat([buffer, buf]);
+    void processBuffer();
+  });
+
+  process.stdin.on("end", () => {
+    workspace.close();
+  });
+}

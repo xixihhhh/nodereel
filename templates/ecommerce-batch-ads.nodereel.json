@@ -1,0 +1,213 @@
+{
+  "id": "ecommerce-batch-ads",
+  "name": "E-Commerce Batch Ad Factory",
+  "nameZh": "电商矩阵批量广告工厂",
+  "description": "CSV SKU Catalog → Prompt Template → Structured Ad Angles + Hero Product Image + Brand Watermark + ThumbLab CTR Audit → Batch Deliverable Export.",
+  "descriptionZh": "CSV 商品表 → 卖点模板渲染 → AI 广告脚本 + 棚拍主图生成 + 品牌角标水印 + ThumbLab 点击率质检 → 批量矩阵导出。",
+  "version": "1.0.0",
+  "schemaVersion": "1.0",
+  "tags": [
+    "ecommerce",
+    "batch-matrix",
+    "csv",
+    "ads",
+    "thumblab"
+  ],
+  "viewport": {
+    "x": 40,
+    "y": 60,
+    "zoom": 0.88
+  },
+  "batchSampleCsv": "sku,product,benefit,price\nNR-01,AeroBrew Titanium Kettle,Boils in 45s with precision gooseneck spout,$89\nNR-02,LumenDesk Task Bar,CRI 98 flicker-free cinema key light,$129\nNR-03,PulsePod Pocket Mic,32-bit float wireless studio lavalier,$149",
+  "batchSampleVariants": [
+    {
+      "id": "minimal_dark",
+      "label": "Matte Obsidian",
+      "overrides": {
+        "style": "matte obsidian studio tabletop, dramatic rim light",
+        "corner": "bottom-right"
+      }
+    },
+    {
+      "id": "warm_editorial",
+      "label": "Warm Editorial",
+      "overrides": {
+        "style": "warm sunlit travertine desk, editorial product photography",
+        "corner": "top-right"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "sku_csv",
+      "type": "input.csv_batch",
+      "label": "SKU Catalog CSV",
+      "position": {
+        "x": 60,
+        "y": 200
+      },
+      "params": {
+        "csv": "sku,product,benefit,price\nNR-01,AeroBrew Titanium Kettle,Boils in 45s with precision gooseneck spout,$89\nNR-02,LumenDesk Task Bar,CRI 98 flicker-free cinema key light,$129\nNR-03,PulsePod Pocket Mic,32-bit float wireless studio lavalier,$149"
+      }
+    },
+    {
+      "id": "brief_tpl",
+      "type": "data.template",
+      "label": "SKU Creative Brief",
+      "position": {
+        "x": 380,
+        "y": 200
+      },
+      "params": {
+        "template": "[{{sku}}] {{product}} ({{price}}) — Hero Benefit: {{benefit}}. Visual Direction: {{variant}}"
+      }
+    },
+    {
+      "id": "ad_json",
+      "type": "llm.structured_json",
+      "label": "Ad Hook & Angles",
+      "position": {
+        "x": 700,
+        "y": 80
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "schemaName": "ecommerce_ad_card",
+        "instruction": "Generate scroll-stopping hook, 3 product proof points, and CTA."
+      }
+    },
+    {
+      "id": "img_prompt",
+      "type": "prompt.expand",
+      "label": "Studio Photo Prompt",
+      "position": {
+        "x": 700,
+        "y": 310
+      },
+      "params": {
+        "provider": "openai",
+        "style": "matte obsidian studio tabletop, dramatic rim light",
+        "camera": "85mm macro f/2.8 commercial packshot"
+      }
+    },
+    {
+      "id": "hero_img",
+      "type": "image.generate",
+      "label": "Product Hero Shot",
+      "position": {
+        "x": 1020,
+        "y": 310
+      },
+      "params": {
+        "provider": "openai",
+        "model": "gpt-image-1",
+        "aspect": "1:1",
+        "seed": 77
+      }
+    },
+    {
+      "id": "brand_stamp",
+      "type": "image.watermark",
+      "label": "Brand Badge Stamp",
+      "position": {
+        "x": 1340,
+        "y": 310
+      },
+      "params": {
+        "watermarkText": "NODEREEL COMMERCE",
+        "corner": "bottom-right",
+        "opacity": 0.8
+      }
+    },
+    {
+      "id": "ctr_audit",
+      "type": "ecosystem.thumblab_audit",
+      "label": "ThumbLab CTR Audit",
+      "position": {
+        "x": 1660,
+        "y": 240
+      },
+      "params": {
+        "platform": "xiaohongshu"
+      }
+    },
+    {
+      "id": "pack_out",
+      "type": "output.zip_bundle",
+      "label": "Export Ad Pack",
+      "position": {
+        "x": 1980,
+        "y": 170
+      },
+      "params": {
+        "bundleName": "ecommerce-sku-ad-pack.zip"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "sku_csv",
+      "sourcePort": "firstRow",
+      "target": "brief_tpl",
+      "targetPort": "data"
+    },
+    {
+      "id": "e2",
+      "source": "brief_tpl",
+      "sourcePort": "text",
+      "target": "ad_json",
+      "targetPort": "prompt"
+    },
+    {
+      "id": "e3",
+      "source": "brief_tpl",
+      "sourcePort": "text",
+      "target": "img_prompt",
+      "targetPort": "brief"
+    },
+    {
+      "id": "e4",
+      "source": "img_prompt",
+      "sourcePort": "prompt",
+      "target": "hero_img",
+      "targetPort": "prompt"
+    },
+    {
+      "id": "e5",
+      "source": "hero_img",
+      "sourcePort": "image",
+      "target": "brand_stamp",
+      "targetPort": "image"
+    },
+    {
+      "id": "e6",
+      "source": "brand_stamp",
+      "sourcePort": "image",
+      "target": "ctr_audit",
+      "targetPort": "image"
+    },
+    {
+      "id": "e7",
+      "source": "brief_tpl",
+      "sourcePort": "text",
+      "target": "ctr_audit",
+      "targetPort": "headline"
+    },
+    {
+      "id": "e8",
+      "source": "ad_json",
+      "sourcePort": "json",
+      "target": "pack_out",
+      "targetPort": "assets"
+    },
+    {
+      "id": "e9",
+      "source": "ctr_audit",
+      "sourcePort": "audit",
+      "target": "pack_out",
+      "targetPort": "manifest"
+    }
+  ]
+}

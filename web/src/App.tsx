@@ -1,0 +1,871 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  Boxes,
+  SlidersHorizontal,
+  Workflow as WorkflowIcon,
+} from "lucide-react";
+import {
+  AI_SHORT_DRAMA_TEMPLATE,
+  BUILTIN_TEMPLATES,
+  type BatchMatrixRecord,
+  type BatchVariant,
+  type CacheStats,
+  NODE_REGISTRY,
+  type NodeDefinitionMetadata,
+  type NodeRunRecord,
+  type PortDataType,
+  type RunEvent,
+  type RunRecord,
+  type WorkflowDocument,
+  type WorkflowNode,
+  autoLayoutWorkflow,
+  listNodeMetadata,
+  validateWorkflow,
+} from "../../src/browser-engine.js";
+import { CommandPalette } from "./components/CommandPalette.js";
+import { InspectorPanel, type RightTab } from "./components/InspectorPanel.js";
+import { NodeCanvas } from "./components/NodeCanvas.js";
+import { NodeLibrary } from "./components/NodeLibrary.js";
+import { TopBar } from "./components/TopBar.js";
+import { type Locale, detectInitialLocale, t } from "./i18n.js";
+import {
+  type PrivacyAuditState,
+  type RuntimeHealthInfo,
+  StudioRuntime,
+  detectInAppWebView,
+  startPrivacyObserver,
+} from "./runtime.js";
+import {
+  type HistoryStack,
+  type Point,
+  type Viewport,
+  cloneWorkflow,
+  createHistoryStack,
+  pushHistory,
+  redoHistory,
+  undoHistory,
+} from "./utils/geometry.js";
+
+type MobileTab = "canvas" | "nodes" | "inspector" | "runs";
+
+interface LaunchParamsLike {
+  files?: Array<{ getFile: () => Promise<File> }>;
+}
+
+interface LaunchQueueLike {
+  setConsumer: (consumer: (params: LaunchParamsLike) => void) => void;
+}
+
+const EMPTY_CACHE_STATS: CacheStats = {
+  totalArtifacts: 0,
+  totalBytes: 0,
+  totalHits: 0,
+  totalMisses: 0,
+  hitRate: 0,
+  cumulativeCostSavedUsd: 0,
+  byNodeType: {},
+};
+
+export const App: React.FC = () => {
+  const runtimeRef = useRef<StudioRuntime | null>(null);
+  if (!runtimeRef.current) {
+    runtimeRef.current = new StudioRuntime();
+  }
+  const runtime = runtimeRef.current;
+
+  const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
+  const [health, setHealth] = useState<RuntimeHealthInfo>({
+    mode: "browser",
+    version: "0.1.0",
+    ffmpegAvailable: false,
+  });
+  const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({
+    uploadedBytes: 0,
+    externalRequests: 0,
+    sameOriginRequests: 0,
+  });
+  const [showWebViewBanner, setShowWebViewBanner] = useState<boolean>(() => detectInAppWebView());
+
+  const [nodesCatalog, setNodesCatalog] = useState<NodeDefinitionMetadata[]>(() =>
+    listNodeMetadata()
+  );
+  const [templates, setTemplates] = useState<WorkflowDocument[]>(() =>
+    BUILTIN_TEMPLATES.map((tpl) => cloneWorkflow(tpl))
+  );
+
+  const [history, setHistory] = useState<HistoryStack<WorkflowDocument>>(() =>
+    createHistoryStack(cloneWorkflow(AI_SHORT_DRAMA_TEMPLATE))
+  );
+  const workflow = history.present;
+
+  // Live preview position during node drag (committed once on pointerup)
+  const [dragOverride, setDragOverride] = useState<{ nodeId: string; pos: Point } | null>(null);
+
+  const displayWorkflow = useMemo<WorkflowDocument>(() => {
+    if (!dragOverride) return workflow;
+    return {
+      ...workflow,
+      nodes: workflow.nodes.map((n) =>
+        n.id === dragOverride.nodeId ? { ...n, position: dragOverride.pos } : n
+      ),
+    };
+  }, [workflow, dragOverride]);
+
+  const [viewport, setViewport] = useState<Viewport>({ x: 40, y: 40, zoom: 0.75 });
+  const [fitTrigger, setFitTrigger] = useState(1);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [rightTab, setRightTab] = useState<RightTab>("inspect");
+  const [mobileTab, setMobileTab] = useState<MobileTab>("canvas");
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  const [isRunning, setIsRunning] = useState(false);
+  const [runProgressText, setRunProgressText] = useState<string | undefined>(undefined);
+  const [nodeRuns, setNodeRuns] = useState<Record<string, NodeRunRecord>>({});
+  const [runs, setRuns] = useState<RunRecord[]>([]);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [cacheStats, setCacheStats] = useState<CacheStats>(EMPTY_CACHE_STATS);
+
+  const [batches, setBatches] = useState<BatchMatrixRecord[]>([]);
+  const [isRunningBatch, setIsRunningBatch] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ completed: number; total: number } | null>(
+    null
+  );
+
+  const [toast, setToast] = useState<{ text: string; kind: "info" | "success" | "error" } | null>(
+    null
+  );
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((text: string, kind: "info" | "success" | "error" = "info") => {
+    setToast({ text, kind });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3000);
+  }, []);
+
+  const nodeMap = useMemo(
+    () => new Map(nodesCatalog.map((n) => [n.type, n])),
+    [nodesCatalog]
+  );
+
+  const validation = useMemo(
+    () => validateWorkflow(workflow, NODE_REGISTRY),
+    [workflow]
+  );
+
+  const selectedNode = useMemo(
+    () => workflow.nodes.find((n) => n.id === selectedNodeId) ?? null,
+    [workflow.nodes, selectedNodeId]
+  );
+
+  const selectedDef = selectedNode ? nodeMap.get(selectedNode.type) : undefined;
+
+  const commitWorkflow = useCallback((updater: (prev: WorkflowDocument) => WorkflowDocument) => {
+    setHistory((prev) => pushHistory(prev, updater(cloneWorkflow(prev.present))));
+  }, []);
+
+  // Boot: detect Local Runtime vs Offline Browser Studio, load persisted runs & CAS stats, watch privacy
+  useEffect(() => {
+    let active = true;
+    const stopPrivacy = startPrivacyObserver((audit) => {
+      if (active) setPrivacyAudit(audit);
+    });
+
+    void (async () => {
+      const detected = await runtime.detectMode();
+      if (!active) return;
+      setHealth(detected);
+
+      const [nodes, tpls, existingRuns, stats, existingBatches] = await Promise.all([
+        runtime.listNodes(),
+        runtime.listTemplates(),
+        runtime.getRuns(),
+        runtime.getCacheStats(),
+        runtime.getBatches(),
+      ]);
+      if (!active) return;
+      setNodesCatalog(nodes);
+      setTemplates(tpls);
+      setRuns(existingRuns);
+      setCacheStats(stats);
+      setBatches(existingBatches);
+      if (existingRuns[0]) {
+        setActiveRunId(existingRuns[0].id);
+      }
+    })();
+
+    return () => {
+      active = false;
+      stopPrivacy();
+    };
+  }, [runtime]);
+
+  // PWA File Handling API (`window.launchQueue`) for `.nodereel.json`
+  const importWorkflowText = useCallback(
+    (rawText: string) => {
+      try {
+        const parsed = JSON.parse(rawText) as WorkflowDocument;
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.nodes)) {
+          throw new Error("Invalid workflow");
+        }
+        const normalized: WorkflowDocument = {
+          ...parsed,
+          id: parsed.id || `imported_${Date.now().toString(36)}`,
+          name: parsed.name || "Imported Workflow",
+          description: parsed.description || "",
+          version: parsed.version || "1.0.0",
+          schemaVersion: "1.0",
+          edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+        };
+        setHistory(createHistoryStack(normalized));
+        setNodeRuns({});
+        setSelectedNodeId(null);
+        setFitTrigger((n) => n + 1);
+        showToast(`${t(locale, "toastImported")}: ${normalized.name}`, "success");
+      } catch {
+        showToast(t(locale, "toastImportError"), "error");
+      }
+    },
+    [locale, showToast]
+  );
+
+  useEffect(() => {
+    const win = window as unknown as { launchQueue?: LaunchQueueLike };
+    if (!win.launchQueue?.setConsumer) return;
+    win.launchQueue.setConsumer((launchParams) => {
+      const handle = launchParams.files?.[0];
+      if (!handle) return;
+      void handle.getFile().then((file) => file.text()).then(importWorkflowText);
+    });
+  }, [importWorkflowText]);
+
+  const handleToggleLocale = useCallback(() => {
+    setLocale((prev) => {
+      const next: Locale = prev === "en" ? "zh" : "en";
+      try {
+        localStorage.setItem("nodereel_locale_v1", next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectTemplate = useCallback(
+    (templateId: string) => {
+      const tpl = templates.find((item) => item.id === templateId);
+      if (!tpl) return;
+      setHistory(createHistoryStack(cloneWorkflow(tpl)));
+      setNodeRuns({});
+      setSelectedNodeId(null);
+      setFitTrigger((n) => n + 1);
+    },
+    [templates]
+  );
+
+  const handleAddNode = useCallback(
+    (nodeType: string, explicitPos?: Point) => {
+      const def = nodeMap.get(nodeType);
+      if (!def) return;
+      const defaultParams: Record<string, unknown> = {};
+      for (const p of def.params) {
+        defaultParams[p.key] = structuredClone(p.defaultValue);
+      }
+      const id = `${nodeType.replace(/[^a-z0-9]+/gi, "_")}_${Math.random().toString(36).slice(2, 6)}`;
+      const pos = explicitPos ?? {
+        x: Math.round((-viewport.x + 280) / viewport.zoom + (Math.random() * 60 - 30)),
+        y: Math.round((-viewport.y + 180) / viewport.zoom + (Math.random() * 60 - 30)),
+      };
+      const newNode: WorkflowNode = {
+        id,
+        type: def.type,
+        label: locale === "zh" ? def.labelZh : def.labelEn,
+        position: pos,
+        params: defaultParams,
+      };
+      commitWorkflow((wf) => ({
+        ...wf,
+        nodes: [...wf.nodes, newNode],
+      }));
+      setSelectedNodeId(id);
+      if (window.innerWidth < 900) {
+        setMobileTab("canvas");
+      }
+      showToast(`${t(locale, "toastNodeAdded")}: ${newNode.label}`, "info");
+    },
+    [nodeMap, viewport, locale, commitWorkflow, showToast]
+  );
+
+  const handleMoveNodePreview = useCallback((nodeId: string, pos: Point) => {
+    setDragOverride({ nodeId, pos });
+  }, []);
+
+  const handleCommitNodeMove = useCallback(
+    (nodeId: string, pos: Point) => {
+      setDragOverride(null);
+      commitWorkflow((wf) => ({
+        ...wf,
+        nodes: wf.nodes.map((n) => (n.id === nodeId ? { ...n, position: pos } : n)),
+      }));
+    },
+    [commitWorkflow]
+  );
+
+  const handleConnectEdge = useCallback(
+    (sourceId: string, sourcePort: string, targetId: string, targetPort: string) => {
+      const exists = workflow.edges.some(
+        (e) =>
+          e.source === sourceId &&
+          e.sourcePort === sourcePort &&
+          e.target === targetId &&
+          e.targetPort === targetPort
+      );
+      if (exists) return;
+
+      const candidate: WorkflowDocument = {
+        ...workflow,
+        edges: [
+          ...workflow.edges,
+          {
+            id: `e_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+            source: sourceId,
+            sourcePort,
+            target: targetId,
+            targetPort,
+          },
+        ],
+      };
+      const check = validateWorkflow(candidate, NODE_REGISTRY);
+      if (check.issues.some((i) => i.code === "CYCLE_DETECTED" || i.code === "SELF_LOOP")) {
+        showToast(t(locale, "toastWireCycle"), "error");
+        return;
+      }
+
+      setHistory((prev) => pushHistory(prev, candidate));
+      showToast(t(locale, "toastWireConnected"), "success");
+    },
+    [workflow, locale, showToast]
+  );
+
+  const handleIncompatibleWire = useCallback(
+    (fromType: PortDataType, toType: PortDataType) => {
+      showToast(`${t(locale, "toastWireIncompatible")}: ${fromType} → ${toType}`, "error");
+    },
+    [locale, showToast]
+  );
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      commitWorkflow((wf) => ({
+        ...wf,
+        edges: wf.edges.filter((e) => e.id !== edgeId),
+      }));
+      showToast(t(locale, "toastWireDeleted"), "info");
+    },
+    [commitWorkflow, locale, showToast]
+  );
+
+  const handleDeleteNode = useCallback(
+    (nodeId: string) => {
+      commitWorkflow((wf) => ({
+        ...wf,
+        nodes: wf.nodes.filter((n) => n.id !== nodeId),
+        edges: wf.edges.filter((e) => e.source !== nodeId && e.target !== nodeId),
+      }));
+      if (selectedNodeId === nodeId) setSelectedNodeId(null);
+    },
+    [commitWorkflow, selectedNodeId]
+  );
+
+  const handleDuplicateNode = useCallback(
+    (nodeId: string) => {
+      const orig = workflow.nodes.find((n) => n.id === nodeId);
+      if (!orig) return;
+      const copy: WorkflowNode = {
+        ...structuredClone(orig),
+        id: `${orig.id}_copy_${Math.random().toString(36).slice(2, 5)}`,
+        position: { x: orig.position.x + 40, y: orig.position.y + 44 },
+      };
+      commitWorkflow((wf) => ({
+        ...wf,
+        nodes: [...wf.nodes, copy],
+      }));
+      setSelectedNodeId(copy.id);
+    },
+    [workflow.nodes, commitWorkflow]
+  );
+
+  const handleUpdateNodeLabel = useCallback(
+    (nodeId: string, label: string) => {
+      commitWorkflow((wf) => ({
+        ...wf,
+        nodes: wf.nodes.map((n) => (n.id === nodeId ? { ...n, label } : n)),
+      }));
+    },
+    [commitWorkflow]
+  );
+
+  const handleUpdateNodeParam = useCallback(
+    (nodeId: string, key: string, value: unknown) => {
+      commitWorkflow((wf) => ({
+        ...wf,
+        nodes: wf.nodes.map((n) =>
+          n.id === nodeId ? { ...n, params: { ...n.params, [key]: value } } : n
+        ),
+      }));
+    },
+    [commitWorkflow]
+  );
+
+  const handleAutoLayout = useCallback(() => {
+    commitWorkflow((wf) => autoLayoutWorkflow(wf, { columnGap: 320, rowGap: 230 }));
+    setFitTrigger((n) => n + 1);
+    showToast(t(locale, "toastLayoutDone"), "info");
+  }, [commitWorkflow, locale, showToast]);
+
+  const handleExportJson = useCallback(() => {
+    const blob = new Blob([JSON.stringify(workflow, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${workflow.id || "workflow"}.nodereel.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [workflow]);
+
+  const handleImportFile = useCallback(
+    (file: File) => {
+      void file.text().then(importWorkflowText);
+    },
+    [importWorkflowText]
+  );
+
+  const handleRunWorkflow = useCallback(
+    async (fromNodeId?: string) => {
+      if (isRunning) return;
+      setIsRunning(true);
+      let completedCount = 0;
+      const total = workflow.nodes.length;
+      setRunProgressText(`0/${total}`);
+
+      if (!fromNodeId) {
+        setNodeRuns({});
+      }
+
+      const handleEvent = (ev: RunEvent) => {
+        if (ev.type === "node:start") {
+          setNodeRuns((prev) => ({
+            ...prev,
+            [ev.nodeId]: {
+              id: `${ev.runId}:${ev.nodeId}`,
+              runId: ev.runId,
+              nodeId: ev.nodeId,
+              nodeType: ev.nodeType,
+              nodeLabel:
+                workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
+              status: "running",
+              cacheHit: false,
+              cacheKey: ev.cacheKey,
+              startedAt: ev.timestamp,
+              durationMs: 0,
+              costUsd: 0,
+              costSavedUsd: 0,
+              attempts: ev.attempt,
+            },
+          }));
+        } else if (ev.type === "node:cache_hit") {
+          completedCount += 1;
+          setRunProgressText(`${completedCount}/${total}`);
+          setNodeRuns((prev) => ({
+            ...prev,
+            [ev.nodeId]: {
+              id: `${ev.runId}:${ev.nodeId}`,
+              runId: ev.runId,
+              nodeId: ev.nodeId,
+              nodeType: ev.nodeType,
+              nodeLabel:
+                workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
+              status: "cached",
+              cacheHit: true,
+              cacheKey: ev.cacheKey,
+              startedAt: ev.timestamp,
+              finishedAt: ev.timestamp,
+              durationMs: 0,
+              costUsd: 0,
+              costSavedUsd: ev.costSavedUsd,
+              attempts: 0,
+              outputs: ev.outputs,
+              preview: ev.preview,
+            },
+          }));
+        } else if (ev.type === "node:done") {
+          completedCount += 1;
+          setRunProgressText(`${completedCount}/${total}`);
+          setNodeRuns((prev) => ({
+            ...prev,
+            [ev.nodeId]: {
+              id: `${ev.runId}:${ev.nodeId}`,
+              runId: ev.runId,
+              nodeId: ev.nodeId,
+              nodeType: ev.nodeType,
+              nodeLabel:
+                workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
+              status: "completed",
+              cacheHit: false,
+              cacheKey: ev.cacheKey,
+              startedAt: ev.timestamp,
+              finishedAt: ev.timestamp,
+              durationMs: ev.durationMs,
+              costUsd: ev.costUsd,
+              costSavedUsd: 0,
+              attempts: 1,
+              outputs: ev.outputs,
+              preview: ev.preview,
+            },
+          }));
+        } else if (ev.type === "node:error") {
+          setNodeRuns((prev) => ({
+            ...prev,
+            [ev.nodeId]: {
+              id: `${ev.runId}:${ev.nodeId}`,
+              runId: ev.runId,
+              nodeId: ev.nodeId,
+              nodeType: ev.nodeType,
+              nodeLabel:
+                workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
+              status: "failed",
+              cacheHit: false,
+              cacheKey: "",
+              startedAt: ev.timestamp,
+              durationMs: 0,
+              costUsd: 0,
+              costSavedUsd: 0,
+              attempts: ev.attempt,
+              error: ev.error,
+            },
+          }));
+        }
+      };
+
+      try {
+        const run = await runtime.runWorkflow(workflow, {
+          fromNodeId,
+          simulatedNodeDelayMs: 36,
+          onEvent: handleEvent,
+        });
+        const map: Record<string, NodeRunRecord> = {};
+        for (const nr of run.nodeRuns) {
+          map[nr.nodeId] = nr;
+        }
+        setNodeRuns(map);
+        setActiveRunId(run.id);
+
+        const [nextRuns, nextStats] = await Promise.all([
+          runtime.getRuns(),
+          runtime.getCacheStats(),
+        ]);
+        setRuns(nextRuns);
+        setCacheStats(nextStats);
+        setRightTab("runs");
+
+        if (run.cacheHits > 0) {
+          showToast(
+            `${t(locale, "toastRunCached")} · ${run.cacheHits}/${run.totalNodes} cached · $${run.costSavedUsd.toFixed(3)} saved`,
+            "success"
+          );
+        } else {
+          showToast(
+            `${t(locale, "toastRunDone")} · ${run.durationMs}ms · ${run.totalNodes} nodes`,
+            "success"
+          );
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Execution failed", "error");
+      } finally {
+        setIsRunning(false);
+        setRunProgressText(undefined);
+      }
+    },
+    [isRunning, workflow, runtime, locale, showToast]
+  );
+
+  const handleClearCache = useCallback(async () => {
+    const nextStats = await runtime.clearCache();
+    setCacheStats(nextStats);
+    showToast(t(locale, "toastCacheCleared"), "info");
+  }, [runtime, locale, showToast]);
+
+  const handleRunBatch = useCallback(
+    async (csv: string, variants: BatchVariant[], resumeBatchId?: string) => {
+      if (isRunningBatch) return;
+      setIsRunningBatch(true);
+      setBatchProgress({ completed: 0, total: Math.max(1, variants.length) });
+      try {
+        const batch = await runtime.runBatch(workflow, {
+          csv,
+          variants,
+          resumeBatchId,
+          onJobDone: (completed, total) => setBatchProgress({ completed, total }),
+        });
+        const [nextBatches, nextStats] = await Promise.all([
+          runtime.getBatches(),
+          runtime.getCacheStats(),
+        ]);
+        setBatches(nextBatches);
+        setCacheStats(nextStats);
+        showToast(
+          `Batch ${batch.completedJobs}/${batch.totalJobs} done · ${batch.cacheHits} CAS hits · $${batch.costSavedUsd.toFixed(3)} saved`,
+          "success"
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Batch run failed", "error");
+      } finally {
+        setIsRunningBatch(false);
+        setBatchProgress(null);
+      }
+    },
+    [isRunningBatch, runtime, workflow, showToast]
+  );
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const meta = e.metaKey || e.ctrlKey;
+      const target = e.target as HTMLElement | null;
+      const inInput = Boolean(
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")
+      );
+
+      if (meta && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+        return;
+      }
+      if (meta && e.key === "Enter") {
+        e.preventDefault();
+        void handleRunWorkflow();
+        return;
+      }
+      if (meta && e.key.toLowerCase() === "z" && !inInput) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setHistory((prev) => redoHistory(prev));
+        } else {
+          setHistory((prev) => undoHistory(prev));
+        }
+        return;
+      }
+      if (inInput) return;
+
+      if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setFitTrigger((n) => n + 1);
+      } else if (e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        handleAutoLayout();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedNodeId) {
+        e.preventDefault();
+        handleDeleteNode(selectedNodeId);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleRunWorkflow, handleAutoLayout, handleDeleteNode, selectedNodeId]);
+
+  const handleSelectRun = useCallback(
+    (runId: string) => {
+      setActiveRunId(runId);
+      const found = runs.find((r) => r.id === runId);
+      if (found) {
+        const map: Record<string, NodeRunRecord> = {};
+        for (const nr of found.nodeRuns) map[nr.nodeId] = nr;
+        setNodeRuns(map);
+      }
+    },
+    [runs]
+  );
+
+  const handleFocusNode = useCallback(
+    (nodeId: string) => {
+      setSelectedNodeId(nodeId);
+      const target = workflow.nodes.find((n) => n.id === nodeId);
+      if (target) {
+        setViewport((vp) => ({
+          zoom: Math.max(vp.zoom, 0.85),
+          x: Math.round(320 - target.position.x * Math.max(vp.zoom, 0.85)),
+          y: Math.round(220 - target.position.y * Math.max(vp.zoom, 0.85)),
+        }));
+      }
+    },
+    [workflow.nodes]
+  );
+
+  return (
+    <div className="nr-shell">
+      {showWebViewBanner && (
+        <div className="nr-webview-banner" role="alert" data-testid="webview-banner">
+          <div className="nr-webview-banner-text">
+            <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+            <span>{t(locale, "webviewNotice")}</span>
+          </div>
+          <button
+            type="button"
+            className="nr-webview-close"
+            onClick={() => setShowWebViewBanner(false)}
+          >
+            {t(locale, "dismiss")}
+          </button>
+        </div>
+      )}
+
+      <TopBar
+        locale={locale}
+        onToggleLocale={handleToggleLocale}
+        health={health}
+        privacyAudit={privacyAudit}
+        templates={templates}
+        activeTemplateId={workflow.id}
+        onSelectTemplate={handleSelectTemplate}
+        canUndo={history.past.length > 0}
+        canRedo={history.future.length > 0}
+        onUndo={() => setHistory((prev) => undoHistory(prev))}
+        onRedo={() => setHistory((prev) => redoHistory(prev))}
+        onOpenCommandPalette={() => setCmdOpen(true)}
+        onExportJson={handleExportJson}
+        onImportJson={handleImportFile}
+        isRunning={isRunning}
+        runProgressText={runProgressText}
+        onRunWorkflow={() => void handleRunWorkflow()}
+      />
+
+      <div className="nr-workspace">
+        <NodeLibrary
+          locale={locale}
+          nodes={nodesCatalog}
+          visible={mobileTab === "nodes"}
+          onAddNode={(type) => handleAddNode(type)}
+        />
+
+        <NodeCanvas
+          workflow={displayWorkflow}
+          nodeMap={nodeMap}
+          locale={locale}
+          visible={mobileTab === "canvas"}
+          selectedNodeId={selectedNodeId}
+          nodeRuns={nodeRuns}
+          isRunning={isRunning}
+          viewport={viewport}
+          onViewportChange={setViewport}
+          onSelectNode={(id) => {
+            setSelectedNodeId(id);
+            if (id) setRightTab("inspect");
+          }}
+          onMoveNodePreview={handleMoveNodePreview}
+          onCommitNodeMove={handleCommitNodeMove}
+          onConnectEdge={handleConnectEdge}
+          onDeleteEdge={handleDeleteEdge}
+          onDeleteSelectedNode={() => selectedNodeId && handleDeleteNode(selectedNodeId)}
+          onDropNewNode={(type, pos) => handleAddNode(type, pos)}
+          onAutoLayout={handleAutoLayout}
+          onIncompatibleWire={handleIncompatibleWire}
+          fitTrigger={fitTrigger}
+        />
+
+        <InspectorPanel
+          locale={locale}
+          visible={mobileTab === "inspector" || mobileTab === "runs"}
+          activeTab={rightTab}
+          onTabChange={setRightTab}
+          workflow={workflow}
+          validation={validation}
+          selectedNode={selectedNode}
+          selectedDef={selectedDef}
+          selectedNodeRun={selectedNode ? nodeRuns[selectedNode.id] : undefined}
+          onUpdateNodeLabel={handleUpdateNodeLabel}
+          onUpdateNodeParam={handleUpdateNodeParam}
+          onRerunFromNode={(nodeId) => void handleRunWorkflow(nodeId)}
+          onDuplicateNode={handleDuplicateNode}
+          onDeleteNode={handleDeleteNode}
+          runs={runs}
+          activeRunId={activeRunId}
+          onSelectRun={handleSelectRun}
+          onFocusNode={handleFocusNode}
+          cacheStats={cacheStats}
+          onClearCache={() => void handleClearCache()}
+          isRunning={isRunning}
+          batches={batches}
+          isRunningBatch={isRunningBatch}
+          batchProgress={batchProgress}
+          onRunBatch={(csv, variants, resumeId) => void handleRunBatch(csv, variants, resumeId)}
+        />
+
+        {toast && (
+          <div className={`nr-toast ${toast.kind}`} role="status" data-testid="studio-toast">
+            <span>{toast.text}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Mobile 4-Tab Bottom Navigation (<900px) */}
+      <nav className="nr-mobile-nav" aria-label="Mobile navigation" data-testid="mobile-nav">
+        <button
+          type="button"
+          className={`nr-mobile-tab${mobileTab === "canvas" ? " active" : ""}`}
+          onClick={() => setMobileTab("canvas")}
+        >
+          <WorkflowIcon size={16} />
+          <span>{t(locale, "mobileCanvas")}</span>
+        </button>
+        <button
+          type="button"
+          className={`nr-mobile-tab${mobileTab === "nodes" ? " active" : ""}`}
+          onClick={() => setMobileTab("nodes")}
+        >
+          <Boxes size={16} />
+          <span>{t(locale, "mobileNodes")}</span>
+        </button>
+        <button
+          type="button"
+          className={`nr-mobile-tab${mobileTab === "inspector" ? " active" : ""}`}
+          onClick={() => {
+            setMobileTab("inspector");
+            setRightTab("inspect");
+          }}
+        >
+          <SlidersHorizontal size={16} />
+          <span>{t(locale, "mobileInspect")}</span>
+        </button>
+        <button
+          type="button"
+          className={`nr-mobile-tab${mobileTab === "runs" ? " active" : ""}`}
+          onClick={() => {
+            setMobileTab("runs");
+            setRightTab((cur) => (cur === "batch" ? "batch" : "runs"));
+          }}
+        >
+          <Activity size={16} />
+          <span>{t(locale, "mobileRuns")}</span>
+        </button>
+      </nav>
+
+      <CommandPalette
+        open={cmdOpen}
+        locale={locale}
+        nodes={nodesCatalog}
+        templates={templates}
+        onClose={() => setCmdOpen(false)}
+        onAddNode={(type) => handleAddNode(type)}
+        onSelectTemplate={handleSelectTemplate}
+        onRunWorkflow={() => void handleRunWorkflow()}
+        onAutoLayout={handleAutoLayout}
+        onFitView={() => setFitTrigger((n) => n + 1)}
+        onClearCache={() => void handleClearCache()}
+      />
+    </div>
+  );
+};

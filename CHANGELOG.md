@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to **NodeReel** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-26
+
+### Added
+- **60fps Infinite Node Canvas Studio (`web/` -> `docs/`)**:
+  - Matte obsidian precision instrument aesthetic (`#0B0D10`, elevated `#14171D` node cards, dynamic dot-grid, type-coded Bezier port wires, tabular monospace metrics).
+  - Dual-mode auto-switching runtime: **Local Runtime Mode** (auto-detects `nodereel studio` via `/api/health` for real SQLite persistence, live SSE execution streaming, and local FFmpeg) and **Offline Browser Studio Mode** (runs `BrowserStudioEngine` 100% locally in browser RAM on GitHub Pages with `0 B` cloud upload).
+  - Live type-validated Bezier wiring, drag-to-place from 42-node searchable Node Library, `⌘K` Command Palette, Undo/Redo (`⌘Z` / `⇧⌘Z`), Auto-Layout DAG tidy (`L`), Zoom-to-Fit (`F`), live bottom-right Minimap, inline media thumbnails / audio waveforms / `FCPXML v1.10` badges, interactive `PerformanceObserver` `0 B` Privacy Audit popover, bilingual `EN/中文` auto-detection, WeChat/XHS WebView guard banner, and `<900px` 4-tab mobile navigation.
+  - Installable offline-first PWA (`sw.js`, `manifest.webmanifest` with `.nodereel.json` `file_handlers` + `window.launchQueue`).
+- **Typed Multimodal DAG Engine + SHA-256 Content-Addressed Cache (CAS) + SQLite Store (`src/`)**:
+  - 9 typed multimodal ports (`text`, `image`, `video`, `audio`, `subtitle`, `timeline`, `table`, `json`, `any`) with deterministic compatibility validation and Kahn + DFS cycle path reporting.
+  - WASM SQLite (`sql.js`) 6-table workspace database (`projects`, `workflows`, `runs`, `node_runs`, `cas_artifacts`, `batch_runs`) persisted atomically to `.nodereel/workspace.sqlite` with zero C++ native compile steps.
+  - SHA-256 CAS deduplication delivering `CACHED · 0ms · $0.00` hits on unchanged upstream nodes across re-runs, partial `--from-node` executions, and CSV × Variants Batch Matrix runs with resume-from-failure.
+- **42 Production Nodes & 5 Prebuilt Templates**:
+  - 14 local FFmpeg video/audio/image nodes, 10 BYOK multimodal AI nodes (OpenAI-compatible / Ollama / MuxGate), 18 data, control-flow, output, and `xixihhhh` ecosystem interop nodes (`shot-manifest v1.0`, CutBridge `FCPXML v1.10`, ThumbLab audit, HotClip score).
+  - 5 production templates: `ai-short-drama`, `ecommerce-batch-ads`, `podcast-to-vertical-reels`, `multilingual-dub-burnin`, and `ab-thumbnail-cover-factory`.
+- **CLI & 10-Tool Stdio MCP Server (`nodereel`)**:
+  - Commands: `studio`, `run`, `validate`, `nodes`, `cache stats|prune`, `templates`, `mcp`, `--version`, `--help`.
+  - 10 stdio JSON-RPC 2.0 MCP tools: `list_nodes`, `list_templates`, `validate_workflow`, `run_workflow`, `run_batch_matrix`, `get_run_history`, `get_cache_stats`, `prune_cache`, `export_shot_manifest`, `export_fcpxml`.

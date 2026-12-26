@@ -1,0 +1,332 @@
+#!/usr/bin/env node
+/**
+ * Symlink-safe NodeReel CLI (`nodereel`).
+ * Commands:
+ *   nodereel studio [--port 4180] [--host 127.0.0.1] [--workspace .nodereel] [--static docs]
+ *   nodereel run <workflow.json|templateId> [--batch rows.csv] [--variants variants.json] [--dry-run] [--from-node <id>] [--concurrency 4] [--workspace .nodereel] [--json]
+ *   nodereel validate <workflow.json|templateId> [--json]
+ *   nodereel nodes [--category <cat>] [--json]
+ *   nodereel cache stats|prune [--all] [--max-age-days <n>] [--max-bytes <n>] [--workspace .nodereel] [--json]
+ *   nodereel templates [--json] [--export <id> <out.json>]
+ *   nodereel mcp [--workspace .nodereel]
+ *   nodereel --version | -v
+ *   nodereel --help | -h
+ */
+
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { BatchVariant, NodeCategoryId, WorkflowDocument } from "../types/graph.js";
+import { validateWorkflow } from "../engine/dag.js";
+import { NodeReelWorkspace } from "../engine/node-runtime.js";
+import { startMcpStdioServer } from "../mcp/server.js";
+import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
+import { startStudioServer } from "../server/index.js";
+
+export const CLI_VERSION = "0.1.0";
+
+const HELP_TEXT = `NodeReel v${CLI_VERSION} — Local-First Multimodal Node Workflow OS
+
+Usage:
+  nodereel studio [options]                   Start Local Studio HTTP + SSE server (default :4180)
+  nodereel run <workflow.json|id> [options]   Execute workflow DAG or CSV batch matrix
+  nodereel validate <workflow.json|id>        Validate port types and detect graph cycles
+  nodereel nodes [--category <cat>] [--json]  List all 42+ production nodes
+  nodereel cache stats [--json]               Inspect SHA-256 CAS cache analytics & $ saved
+  nodereel cache prune [--all|--max-age-days N|--max-bytes N]
+  nodereel templates [--export <id> <out>]    List or export 5 built-in production templates
+  nodereel mcp [--workspace .nodereel]        Start 10-tool stdio MCP JSON-RPC 2.0 server
+  nodereel --version                          Print version (${CLI_VERSION})
+  nodereel --help                             Show this help message
+
+Run Options:
+  --batch <rows.csv>        Run CSV batch matrix fan-out
+  --variants <file.json>    Optional JSON array of variant overrides
+  --dry-run                 Execute with deterministic fixtures (zero paid API calls)
+  --from-node <nodeId>      Partial re-execution invalidating <nodeId> and downstream
+  --concurrency <n>         Parallel worker pool limit (default: 4)
+  --workspace <dir>         Workspace directory for SQLite + CAS (default: .nodereel)
+  --json                    Machine-readable JSON output
+`;
+
+interface ParsedArgs {
+  positional: string[];
+  flags: Record<string, string | boolean>;
+}
+
+function parseArgs(argv: string[]): ParsedArgs {
+  const positional: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i]!;
+    if (token.startsWith("--")) {
+      const eq = token.indexOf("=");
+      if (eq >= 0) {
+        flags[token.slice(2, eq)] = token.slice(eq + 1);
+      } else {
+        const key = token.slice(2);
+        const next = argv[i + 1];
+        if (next && !next.startsWith("-")) {
+          flags[key] = next;
+          i += 1;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else if (token.startsWith("-") && token.length === 2) {
+      flags[token.slice(1)] = true;
+    } else {
+      positional.push(token);
+    }
+  }
+  return { positional, flags };
+}
+
+function loadWorkflowInput(workspace: NodeReelWorkspace, target: string): WorkflowDocument {
+  const abs = resolve(target);
+  if (existsSync(abs)) {
+    return JSON.parse(readFileSync(abs, "utf8")) as WorkflowDocument;
+  }
+  const tpl = workspace.getTemplate(target);
+  if (tpl) return tpl;
+  throw new Error(`Workflow file or template not found: ${target}`);
+}
+
+export async function runCli(argv: string[]): Promise<number> {
+  const { positional, flags } = parseArgs(argv);
+  const cmd = positional[0];
+
+  if (flags.version || flags.v || cmd === "version") {
+    process.stdout.write(`${CLI_VERSION}\n`);
+    return 0;
+  }
+
+  if (!cmd || flags.help || flags.h || cmd === "help") {
+    process.stdout.write(HELP_TEXT);
+    return 0;
+  }
+
+  const workspaceDir = typeof flags.workspace === "string" ? flags.workspace : ".nodereel";
+  const asJson = Boolean(flags.json);
+
+  if (cmd === "nodes") {
+    const category = typeof flags.category === "string" ? (flags.category as NodeCategoryId) : undefined;
+    const nodes = getNodesByCategory(category);
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify({ count: nodes.length, nodes }, null, 2)}\n`);
+    } else {
+      process.stdout.write(`NodeReel Production Nodes (${nodes.length})\n`);
+      for (const n of nodes) {
+        const costTag = n.estimatedCostUsd > 0 ? `$${n.estimatedCostUsd.toFixed(3)}` : "local";
+        process.stdout.write(`  ${n.type.padEnd(28)} [${n.category.padEnd(11)}] ${costTag.padEnd(7)} ${n.labelEn}\n`);
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === "templates") {
+    const workspace = new NodeReelWorkspace(workspaceDir);
+    const templates = workspace.listTemplates();
+    if (typeof flags.export === "string") {
+      const tpl = workspace.getTemplate(flags.export);
+      if (!tpl) {
+        process.stderr.write(`Error: template "${flags.export}" not found.\n`);
+        return 1;
+      }
+      const outPath = resolve(positional[1] ?? `${tpl.id}.nodereel.json`);
+      writeFileSync(outPath, JSON.stringify(tpl, null, 2), "utf8");
+      process.stdout.write(
+        asJson ? `${JSON.stringify({ exported: outPath, id: tpl.id })}\n` : `Exported ${tpl.id} -> ${outPath}\n`
+      );
+      return 0;
+    }
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify({ count: templates.length, templates }, null, 2)}\n`);
+    } else {
+      process.stdout.write(`Built-in Templates (${templates.length})\n`);
+      for (const t of templates) {
+        process.stdout.write(`  ${t.id.padEnd(30)} (${t.nodes.length} nodes) ${t.name}\n`);
+      }
+    }
+    return 0;
+  }
+
+  if (cmd === "validate") {
+    const target = positional[1];
+    if (!target) {
+      process.stderr.write("Usage: nodereel validate <workflow.json|templateId> [--json]\n");
+      return 1;
+    }
+    const workspace = new NodeReelWorkspace(workspaceDir);
+    const wf = loadWorkflowInput(workspace, target);
+    const result = validateWorkflow(wf, NODE_REGISTRY);
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    } else if (result.valid) {
+      process.stdout.write(
+        `VALID: "${wf.name}" (${wf.nodes.length} nodes, ${wf.edges.length} wires, ${result.layers.length} topological layers)\n`
+      );
+    } else {
+      process.stderr.write(`INVALID: "${wf.name}"\n`);
+      for (const issue of result.issues) {
+        process.stderr.write(`  [${issue.severity.toUpperCase()}] ${issue.code}: ${issue.message}\n`);
+      }
+    }
+    return result.valid ? 0 : 1;
+  }
+
+  if (cmd === "run") {
+    const target = positional[1];
+    if (!target) {
+      process.stderr.write("Usage: nodereel run <workflow.json|templateId> [--batch rows.csv] [--dry-run] [--json]\n");
+      return 1;
+    }
+    const workspace = new NodeReelWorkspace(workspaceDir);
+    await workspace.init();
+    try {
+      const wf = loadWorkflowInput(workspace, target);
+      const dryRun = flags["dry-run"] !== undefined ? Boolean(flags["dry-run"]) : false;
+      const maxConcurrency =
+        typeof flags.concurrency === "string" ? Math.max(1, Number(flags.concurrency) || 4) : 4;
+      const fromNodeId = typeof flags["from-node"] === "string" ? flags["from-node"] : undefined;
+
+      if (typeof flags.batch === "string") {
+        const csvPath = resolve(flags.batch);
+        const csv = readFileSync(csvPath, "utf8");
+        let variants: BatchVariant[] | undefined;
+        if (typeof flags.variants === "string") {
+          variants = JSON.parse(readFileSync(resolve(flags.variants), "utf8")) as BatchVariant[];
+        }
+        const batch = await workspace.runBatch(wf, {
+          csv,
+          variants,
+          dryRun,
+          maxConcurrency,
+        });
+        if (asJson) {
+          process.stdout.write(`${JSON.stringify(batch, null, 2)}\n`);
+        } else {
+          process.stdout.write(
+            `Batch ${batch.id} [${batch.status}] ${batch.completedJobs}/${batch.totalJobs} jobs · ` +
+              `CAS hits=${batch.cacheHits} misses=${batch.cacheMisses} · cost=$${batch.costUsd.toFixed(4)} saved=$${batch.costSavedUsd.toFixed(4)}\n`
+          );
+        }
+        return batch.status === "completed" ? 0 : 1;
+      }
+
+      const run = await workspace.runWorkflow(wf, {
+        dryRun,
+        fromNodeId,
+        maxConcurrency,
+      });
+      if (asJson) {
+        process.stdout.write(`${JSON.stringify(run, null, 2)}\n`);
+      } else {
+        process.stdout.write(
+          `Run ${run.id} [${run.status}] ${run.workflowName} · ${run.durationMs}ms · ` +
+            `hits=${run.cacheHits} misses=${run.cacheMisses} · cost=$${run.costUsd.toFixed(4)} saved=$${run.costSavedUsd.toFixed(4)}\n`
+        );
+        for (const nr of run.nodeRuns) {
+          const tag = nr.cacheHit ? "CACHE HIT (0ms, $0.00)" : `${nr.status.toUpperCase()} (${nr.durationMs}ms)`;
+          process.stdout.write(`  - ${nr.nodeId.padEnd(20)} ${nr.nodeType.padEnd(26)} ${tag}\n`);
+        }
+      }
+      return run.status === "completed" ? 0 : 1;
+    } finally {
+      workspace.close();
+    }
+  }
+
+  if (cmd === "cache") {
+    const sub = positional[1] ?? "stats";
+    const workspace = new NodeReelWorkspace(workspaceDir);
+    await workspace.init();
+    try {
+      if (sub === "stats") {
+        const stats = await workspace.getCacheStats();
+        if (asJson) {
+          process.stdout.write(`${JSON.stringify(stats, null, 2)}\n`);
+        } else {
+          process.stdout.write(
+            `CAS Cache Stats (${workspace.cas.casDir})\n` +
+              `  Artifacts : ${stats.totalArtifacts}\n` +
+              `  Size      : ${(stats.totalBytes / 1024).toFixed(1)} KB\n` +
+              `  Hits/Miss : ${stats.totalHits} / ${stats.totalMisses} (${(stats.hitRate * 100).toFixed(1)}% hit rate)\n` +
+              `  USD Saved : $${stats.cumulativeCostSavedUsd.toFixed(4)}\n`
+          );
+        }
+        return 0;
+      }
+      if (sub === "prune") {
+        const clearAll = Boolean(flags.all);
+        const maxAgeDays =
+          typeof flags["max-age-days"] === "string" ? Number(flags["max-age-days"]) : undefined;
+        const maxBytes =
+          typeof flags["max-bytes"] === "string" ? Number(flags["max-bytes"]) : undefined;
+        const result = await workspace.pruneCache({
+          clearAll: clearAll || (maxAgeDays === undefined && maxBytes === undefined),
+          maxAgeDays,
+          maxBytes,
+        });
+        if (asJson) {
+          process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+        } else {
+          process.stdout.write(
+            `Pruned ${result.removedCount} artifacts (freed ${(result.freedBytes / 1024).toFixed(1)} KB). Remaining: ${result.remainingArtifacts}.\n`
+          );
+        }
+        return 0;
+      }
+      process.stderr.write(`Unknown cache subcommand "${sub}". Use "stats" or "prune".\n`);
+      return 1;
+    } finally {
+      workspace.close();
+    }
+  }
+
+  if (cmd === "studio") {
+    const port = typeof flags.port === "string" ? Number(flags.port) || 4180 : 4180;
+    const host = typeof flags.host === "string" ? flags.host : "127.0.0.1";
+    const staticDir = typeof flags.static === "string" ? resolve(flags.static) : undefined;
+    const srv = await startStudioServer({ port, host, workspaceDir, staticDir });
+    process.stdout.write(`NodeReel Studio v${CLI_VERSION} listening at ${srv.url}\n`);
+    process.stdout.write(`Workspace: ${srv.workspace.workspaceDir}\n`);
+    await new Promise<void>((resolveStop) => {
+      const stop = async () => {
+        await srv.close();
+        resolveStop();
+      };
+      process.once("SIGINT", () => void stop());
+      process.once("SIGTERM", () => void stop());
+    });
+    return 0;
+  }
+
+  if (cmd === "mcp") {
+    await startMcpStdioServer(workspaceDir);
+    return 0;
+  }
+
+  process.stderr.write(`Unknown command "${cmd}". Run "nodereel --help" for usage.\n`);
+  return 1;
+}
+
+function isDirectCliInvocation(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectCliInvocation()) {
+  runCli(process.argv.slice(2))
+    .then((code) => {
+      if (code !== 0) process.exitCode = code;
+    })
+    .catch((err) => {
+      process.stderr.write(`Fatal error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    });
+}

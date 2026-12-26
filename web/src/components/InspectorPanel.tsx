@@ -1,0 +1,826 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  CheckCircle2,
+  Copy,
+  CopyPlus,
+  Layers,
+  Play,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  AlertTriangle,
+  Zap,
+} from "lucide-react";
+import {
+  type BatchMatrixRecord,
+  type BatchVariant,
+  type CacheStats,
+  NODE_CATEGORIES,
+  type NodeDefinitionMetadata,
+  type NodeParamSchema,
+  type NodeRunRecord,
+  type RunRecord,
+  type ValidationResult,
+  type WorkflowDocument,
+  type WorkflowNode,
+  parseCsvRows,
+} from "../../../src/browser-engine.js";
+import { type Locale, t } from "../i18n.js";
+import { formatByteSize } from "../utils/geometry.js";
+
+export type RightTab = "inspect" | "runs" | "batch";
+
+export interface InspectorPanelProps {
+  locale: Locale;
+  visible: boolean;
+  activeTab: RightTab;
+  onTabChange: (tab: RightTab) => void;
+  workflow: WorkflowDocument;
+  validation: ValidationResult;
+  selectedNode: WorkflowNode | null;
+  selectedDef: NodeDefinitionMetadata | undefined;
+  selectedNodeRun?: NodeRunRecord;
+  onUpdateNodeLabel: (nodeId: string, label: string) => void;
+  onUpdateNodeParam: (nodeId: string, key: string, value: unknown) => void;
+  onRerunFromNode: (nodeId: string) => void;
+  onDuplicateNode: (nodeId: string) => void;
+  onDeleteNode: (nodeId: string) => void;
+  runs: RunRecord[];
+  activeRunId: string | null;
+  onSelectRun: (runId: string) => void;
+  onFocusNode: (nodeId: string) => void;
+  cacheStats: CacheStats;
+  onClearCache: () => void;
+  isRunning: boolean;
+  batches: BatchMatrixRecord[];
+  isRunningBatch: boolean;
+  batchProgress: { completed: number; total: number } | null;
+  onRunBatch: (csv: string, variants: BatchVariant[], resumeBatchId?: string) => void;
+}
+
+const DEFAULT_BATCH_CSV =
+  "sku,product,benefit\nNR-01,AeroBrew Titanium Kettle,Boils in 45s precision pour\nNR-02,LumenDesk Key Light,CRI 98 flicker-free cinema bar\nNR-03,PulsePod Pocket Mic,32-bit float wireless studio audio";
+
+const DEFAULT_BATCH_VARIANTS: BatchVariant[] = [
+  { id: "cinematic_16_9", label: "16:9 Cinema", overrides: { aspect: "16:9", aspectRatio: "16:9" } },
+  { id: "vertical_9_16", label: "9:16 Reels", overrides: { aspect: "9:16", aspectRatio: "9:16" } },
+];
+
+export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  locale,
+  visible,
+  activeTab,
+  onTabChange,
+  workflow,
+  validation,
+  selectedNode,
+  selectedDef,
+  selectedNodeRun,
+  onUpdateNodeLabel,
+  onUpdateNodeParam,
+  onRerunFromNode,
+  onDuplicateNode,
+  onDeleteNode,
+  runs,
+  activeRunId,
+  onSelectRun,
+  onFocusNode,
+  cacheStats,
+  onClearCache,
+  isRunning,
+  batches,
+  isRunningBatch,
+  batchProgress,
+  onRunBatch,
+}) => {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [batchCsv, setBatchCsv] = useState(workflow.batchSampleCsv || DEFAULT_BATCH_CSV);
+  const [variants, setVariants] = useState<BatchVariant[]>(
+    workflow.batchSampleVariants && workflow.batchSampleVariants.length > 0
+      ? structuredClone(workflow.batchSampleVariants)
+      : structuredClone(DEFAULT_BATCH_VARIANTS)
+  );
+  const [newVariantLabel, setNewVariantLabel] = useState("");
+
+  useEffect(() => {
+    setBatchCsv(workflow.batchSampleCsv || DEFAULT_BATCH_CSV);
+    setVariants(
+      workflow.batchSampleVariants && workflow.batchSampleVariants.length > 0
+        ? structuredClone(workflow.batchSampleVariants)
+        : structuredClone(DEFAULT_BATCH_VARIANTS)
+    );
+  }, [workflow.id]);
+
+  const parsedBatchRows = useMemo(() => parseCsvRows(batchCsv), [batchCsv]);
+  const totalJobs = Math.max(1, parsedBatchRows.length) * Math.max(1, variants.length);
+
+  const inspectedRun = useMemo(
+    () => runs.find((r) => r.id === activeRunId) ?? runs[0] ?? null,
+    [runs, activeRunId]
+  );
+
+  const maxNodeDuration = useMemo(() => {
+    if (!inspectedRun) return 1;
+    return Math.max(1, ...inspectedRun.nodeRuns.map((n) => n.durationMs));
+  }, [inspectedRun]);
+
+  const handleCopyOutput = async (nodeRun: NodeRunRecord) => {
+    try {
+      const firstOutput = nodeRun.outputs ? Object.values(nodeRun.outputs)[0] : undefined;
+      const text =
+        firstOutput?.text ??
+        JSON.stringify(firstOutput?.data ?? nodeRun.preview ?? {}, null, 2);
+      await navigator.clipboard.writeText(text);
+      setCopiedId(nodeRun.id);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
+  const renderParamControl = (node: WorkflowNode, schema: NodeParamSchema) => {
+    const rawVal = node.params[schema.key] ?? schema.defaultValue;
+    const label = locale === "zh" ? schema.labelZh : schema.labelEn;
+
+    if (schema.type === "boolean") {
+      return (
+        <label className="nr-switch-row" key={schema.key}>
+          <span style={{ fontSize: 11.5, color: "#CBD5E1" }}>{label}</span>
+          <input
+            type="checkbox"
+            checked={Boolean(rawVal)}
+            onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.checked)}
+          />
+        </label>
+      );
+    }
+
+    if (schema.type === "select" && schema.options) {
+      return (
+        <div className="nr-field" key={schema.key}>
+          <span className="nr-field-label">{label}</span>
+          <select
+            className="nr-select"
+            style={{ maxWidth: "100%" }}
+            value={String(rawVal ?? "")}
+            onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
+          >
+            {schema.options.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {locale === "zh" ? opt.labelZh : opt.labelEn}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
+
+    if (schema.type === "number") {
+      const numVal = typeof rawVal === "number" ? rawVal : Number(rawVal ?? schema.defaultValue ?? 0);
+      return (
+        <div className="nr-field" key={schema.key}>
+          <div className="nr-field-label">
+            <span>{label}</span>
+            <span className="mono">{Number.isFinite(numVal) ? numVal : 0}</span>
+          </div>
+          <input
+            type="number"
+            className="nr-input mono"
+            value={Number.isFinite(numVal) ? numVal : 0}
+            min={schema.min}
+            max={schema.max}
+            step={schema.step ?? 1}
+            onChange={(e) => onUpdateNodeParam(node.id, schema.key, Number(e.target.value))}
+          />
+        </div>
+      );
+    }
+
+    if (schema.type === "textarea" || schema.type === "csv" || schema.type === "json") {
+      const strVal =
+        typeof rawVal === "string" ? rawVal : JSON.stringify(rawVal ?? "", null, 2);
+      return (
+        <div className="nr-field" key={schema.key}>
+          <span className="nr-field-label">{label}</span>
+          <textarea
+            className={`nr-textarea${schema.type !== "textarea" ? " mono" : ""}`}
+            rows={schema.type === "csv" ? 4 : 3}
+            value={strVal}
+            placeholder={schema.placeholder}
+            onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div className="nr-field" key={schema.key}>
+        <span className="nr-field-label">{label}</span>
+        <input
+          type="text"
+          className="nr-input"
+          value={String(rawVal ?? "")}
+          placeholder={schema.placeholder}
+          onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
+        />
+      </div>
+    );
+  };
+
+  const hitRatePct = Math.round((cacheStats.hitRate || 0) * 100);
+
+  return (
+    <aside
+      className={`nr-right-rail${visible ? "" : " mobile-hidden"}`}
+      aria-label="Inspector and Telemetry"
+    >
+      <div className="nr-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "inspect"}
+          className={`nr-tab-btn${activeTab === "inspect" ? " active" : ""}`}
+          onClick={() => onTabChange("inspect")}
+          data-testid="tab-inspect"
+        >
+          <SlidersHorizontal size={12} />
+          <span>{t(locale, "tabInspect")}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "runs"}
+          className={`nr-tab-btn${activeTab === "runs" ? " active" : ""}`}
+          onClick={() => onTabChange("runs")}
+          data-testid="tab-runs"
+        >
+          <Activity size={12} />
+          <span>{t(locale, "tabRuns")}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "batch"}
+          className={`nr-tab-btn${activeTab === "batch" ? " active" : ""}`}
+          onClick={() => onTabChange("batch")}
+          data-testid="tab-batch"
+        >
+          <Layers size={12} />
+          <span>{t(locale, "tabBatch")}</span>
+        </button>
+      </div>
+
+      <div className="nr-rail-body">
+        {/* TAB 1: NODE INSPECTOR */}
+        {activeTab === "inspect" && (
+          <>
+            {selectedNode && selectedDef ? (
+              <>
+                <div className="nr-section-card">
+                  <div className="nr-section-head">
+                    <span className="nr-section-title" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <span
+                        className="nr-cat-dot"
+                        style={{
+                          background:
+                            NODE_CATEGORIES.find((c) => c.id === selectedDef.category)?.accentColor ??
+                            "#94A3B8",
+                        }}
+                      />
+                      {locale === "zh" ? selectedDef.labelZh : selectedDef.labelEn}
+                    </span>
+                    <span className="mono" style={{ fontSize: 10.5, color: "#94A3B8" }}>
+                      {selectedDef.estimatedCostUsd > 0
+                        ? `~$${selectedDef.estimatedCostUsd.toFixed(3)}`
+                        : "LOCAL $0"}
+                    </span>
+                  </div>
+
+                  <p style={{ margin: 0, fontSize: 11.5, color: "#94A3B8", lineHeight: 1.45 }}>
+                    {locale === "zh" ? selectedDef.descriptionZh : selectedDef.descriptionEn}
+                  </p>
+
+                  <div className="nr-field">
+                    <span className="nr-field-label">
+                      <span>Label</span>
+                      <span className="mono">{selectedNode.id}</span>
+                    </span>
+                    <input
+                      type="text"
+                      className="nr-input"
+                      value={selectedNode.label ?? ""}
+                      placeholder={locale === "zh" ? selectedDef.labelZh : selectedDef.labelEn}
+                      onChange={(e) => onUpdateNodeLabel(selectedNode.id, e.target.value)}
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="nr-btn nr-btn-emerald"
+                      style={{ flex: 1 }}
+                      disabled={isRunning}
+                      onClick={() => onRerunFromNode(selectedNode.id)}
+                      data-testid="rerun-from-node-btn"
+                    >
+                      <Play size={12} />
+                      <span>{t(locale, "rerunFromHere")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="nr-btn nr-btn-icon"
+                      onClick={() => onDuplicateNode(selectedNode.id)}
+                      title={t(locale, "duplicateNode")}
+                    >
+                      <CopyPlus size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nr-btn nr-btn-icon nr-btn-danger"
+                      onClick={() => onDeleteNode(selectedNode.id)}
+                      title={t(locale, "deleteNode")}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="nr-section-card">
+                  <div className="nr-section-head">
+                    <span className="nr-section-title">{t(locale, "nodeParams")}</span>
+                    <span className="mono" style={{ fontSize: 10, color: "#64748B" }}>
+                      v{selectedDef.version}
+                    </span>
+                  </div>
+                  {selectedDef.params.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 11.5, color: "#64748B" }}>
+                      {t(locale, "noParams")}
+                    </p>
+                  ) : (
+                    selectedDef.params.map((schema) => renderParamControl(selectedNode, schema))
+                  )}
+                </div>
+
+                {selectedNodeRun && (
+                  <div className="nr-section-card">
+                    <div className="nr-section-head">
+                      <span className="nr-section-title">{t(locale, "lastOutput")}</span>
+                      <button
+                        type="button"
+                        className="nr-btn"
+                        style={{ height: 24, padding: "0 7px", fontSize: 11 }}
+                        onClick={() => void handleCopyOutput(selectedNodeRun)}
+                      >
+                        <Copy size={11} />
+                        <span>
+                          {copiedId === selectedNodeRun.id
+                            ? t(locale, "copied")
+                            : t(locale, "copyOutput")}
+                        </span>
+                      </button>
+                    </div>
+                    <div className="nr-preview-meta-row mono">
+                      <span>SHA-256: {selectedNodeRun.cacheKey.slice(0, 14)}…</span>
+                      <span style={{ color: selectedNodeRun.cacheHit ? "#6ee7b7" : "#93c5fd" }}>
+                        {selectedNodeRun.cacheHit
+                          ? "CAS HIT · 0ms"
+                          : `${selectedNodeRun.durationMs}ms`}
+                      </span>
+                    </div>
+                    {selectedNodeRun.preview?.svgDataUrl && (
+                      <div className="nr-preview-media-wrap" style={{ height: 120 }}>
+                        <img
+                          src={selectedNodeRun.preview.svgDataUrl}
+                          alt={selectedNodeRun.preview.summary}
+                          className="nr-preview-media-img"
+                        />
+                      </div>
+                    )}
+                    <pre
+                      className="mono"
+                      style={{
+                        margin: 0,
+                        padding: 8,
+                        borderRadius: 5,
+                        background: "#0B0D10",
+                        border: "1px solid #1F2530",
+                        fontSize: 10.5,
+                        color: "#CBD5E1",
+                        maxHeight: 150,
+                        overflow: "auto",
+                        whiteSpace: "pre-wrap",
+                        wordBreak: "break-word",
+                      }}
+                    >
+                      {selectedNodeRun.preview?.textSnippet ||
+                        selectedNodeRun.preview?.summary ||
+                        "Completed"}
+                    </pre>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="nr-section-card">
+                  <div className="nr-section-head">
+                    <span className="nr-section-title">{t(locale, "workflowOverview")}</span>
+                    <span
+                      className={`nr-status-chip ${validation.valid ? "cached" : "failed"}`}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                    >
+                      {validation.valid ? <CheckCircle2 size={10} /> : <AlertTriangle size={10} />}
+                      {validation.valid
+                        ? t(locale, "validationPass")
+                        : t(locale, "validationFail")}
+                    </span>
+                  </div>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>
+                    {locale === "zh" && workflow.nameZh ? workflow.nameZh : workflow.name}
+                  </div>
+                  <p style={{ margin: 0, fontSize: 11.5, color: "#94A3B8", lineHeight: 1.5 }}>
+                    {locale === "zh" && workflow.descriptionZh
+                      ? workflow.descriptionZh
+                      : workflow.description}
+                  </p>
+                  <div className="nr-metrics-grid">
+                    <div className="nr-metric-box">
+                      <div className="nr-metric-label">Topology</div>
+                      <div className="nr-metric-val mono" style={{ fontSize: 13 }}>
+                        {workflow.nodes.length}N · {workflow.edges.length}W
+                      </div>
+                    </div>
+                    <div className="nr-metric-box">
+                      <div className="nr-metric-label">DAG Depth</div>
+                      <div className="nr-metric-val mono" style={{ fontSize: 13 }}>
+                        {validation.layers.length} {t(locale, "layersCount")}
+                      </div>
+                    </div>
+                  </div>
+                  {!validation.valid && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      {validation.issues.map((iss, i) => (
+                        <div
+                          key={i}
+                          className="mono"
+                          style={{
+                            fontSize: 10.5,
+                            color: "#fca5a5",
+                            background: "rgba(239,68,68,0.1)",
+                            padding: "5px 7px",
+                            borderRadius: 4,
+                          }}
+                        >
+                          [{iss.code}] {iss.message}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="nr-section-card">
+                  <span className="nr-section-title">{t(locale, "shortcutsTitle")}</span>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 11.5, color: "#94A3B8" }}>
+                    <div className="nr-preview-meta-row">
+                      <span>{t(locale, "shortcutRun")}</span>
+                      <span className="nr-kbd">⌘↵</span>
+                    </div>
+                    <div className="nr-preview-meta-row">
+                      <span>{t(locale, "shortcutCmd")}</span>
+                      <span className="nr-kbd">⌘K</span>
+                    </div>
+                    <div className="nr-preview-meta-row">
+                      <span>{t(locale, "shortcutUndo")}</span>
+                      <span className="nr-kbd">⌘Z / ⇧⌘Z</span>
+                    </div>
+                    <div className="nr-preview-meta-row">
+                      <span>{t(locale, "shortcutFit")}</span>
+                      <span className="nr-kbd">F / L</span>
+                    </div>
+                    <div className="nr-preview-meta-row">
+                      <span>{t(locale, "shortcutPan")}</span>
+                      <span className="nr-kbd">Space / Del</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {/* TAB 2: RUN HISTORY & CAS CACHE */}
+        {activeTab === "runs" && (
+          <>
+            <div className="nr-section-card" data-testid="cas-telemetry-card">
+              <div className="nr-metrics-grid">
+                <div className="nr-metric-box">
+                  <div className="nr-metric-label">{t(locale, "cacheHitRate")}</div>
+                  <div className="nr-metric-val emerald mono" data-testid="cas-hit-rate">
+                    {hitRatePct}%
+                  </div>
+                </div>
+                <div className="nr-metric-box">
+                  <div className="nr-metric-label">{t(locale, "costSaved")}</div>
+                  <div className="nr-metric-val emerald mono" data-testid="cas-cost-saved">
+                    ${cacheStats.cumulativeCostSavedUsd.toFixed(3)}
+                  </div>
+                </div>
+                <div className="nr-metric-box">
+                  <div className="nr-metric-label">{t(locale, "cachedItems")}</div>
+                  <div className="nr-metric-val mono" style={{ fontSize: 13.5, whiteSpace: "nowrap" }} data-testid="cas-artifacts-count">
+                    {cacheStats.totalArtifacts} · {formatByteSize(cacheStats.totalBytes)}
+                  </div>
+                </div>
+                <div className="nr-metric-box">
+                  <div className="nr-metric-label">{t(locale, "lastLatency")}</div>
+                  <div className="nr-metric-val mono" style={{ fontSize: 13.5 }}>
+                    {inspectedRun ? `${inspectedRun.durationMs}ms` : "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="nr-bar-track" aria-label="CAS Hit Rate Gauge">
+                <div className="nr-bar-fill" style={{ width: `${hitRatePct}%` }} />
+              </div>
+
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className="nr-btn nr-btn-emerald"
+                  style={{ flex: 1 }}
+                  disabled={!selectedNode || isRunning}
+                  onClick={() => selectedNode && onRerunFromNode(selectedNode.id)}
+                >
+                  <Play size={12} />
+                  <span>{t(locale, "rerunSelected")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="nr-btn nr-btn-danger"
+                  onClick={onClearCache}
+                  data-testid="clear-cache-btn"
+                >
+                  <RotateCcw size={12} />
+                  <span>{t(locale, "clearCache")}</span>
+                </button>
+              </div>
+            </div>
+
+            {inspectedRun ? (
+              <>
+                <div className="nr-section-card">
+                  <div className="nr-section-head">
+                    <span className="nr-section-title">{t(locale, "executionWaterfall")}</span>
+                    <span className="mono" style={{ fontSize: 10.5, color: "#6ee7b7" }} data-testid="latest-run-summary">
+                      {inspectedRun.cacheHits} HIT · {inspectedRun.cacheMisses} MISS
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {inspectedRun.nodeRuns.map((nr) => {
+                      const pct = nr.cacheHit
+                        ? 8
+                        : Math.max(10, Math.round((nr.durationMs / maxNodeDuration) * 100));
+                      return (
+                        <div
+                          key={nr.id}
+                          className="nr-waterfall-row"
+                          onClick={() => onFocusNode(nr.nodeId)}
+                        >
+                          <div className="nr-waterfall-top">
+                            <span style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {nr.nodeLabel}
+                            </span>
+                            <span
+                              className="mono"
+                              style={{
+                                fontSize: 10.5,
+                                color: nr.cacheHit ? "#6ee7b7" : nr.status === "failed" ? "#fca5a5" : "#93c5fd",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {nr.cacheHit ? "CACHED · 0ms" : `${nr.durationMs}ms`}
+                            </span>
+                          </div>
+                          <div className="nr-bar-track">
+                            <div
+                              className="nr-bar-fill"
+                              style={{
+                                width: `${pct}%`,
+                                background: nr.cacheHit
+                                  ? "#10B981"
+                                  : nr.status === "failed"
+                                    ? "#EF4444"
+                                    : "#3B82F6",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="nr-section-card">
+                  <span className="nr-section-title">
+                    {t(locale, "runHistory")} ({runs.length})
+                  </span>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    {runs.slice(0, 12).map((run) => (
+                      <button
+                        key={run.id}
+                        type="button"
+                        className={`nr-run-item${inspectedRun.id === run.id ? " active" : ""}`}
+                        onClick={() => onSelectRun(run.id)}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 11.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {run.workflowName}
+                          </div>
+                          <div className="mono" style={{ fontSize: 10, color: "#64748B" }}>
+                            {run.durationMs}ms · {run.cacheHits}H/{run.cacheMisses}M
+                          </div>
+                        </div>
+                        <span className="mono" style={{ fontSize: 10.5, color: "#6ee7b7", flexShrink: 0 }}>
+                          {run.costSavedUsd > 0 ? `+$${run.costSavedUsd.toFixed(3)}` : `$${run.costUsd.toFixed(3)}`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="nr-section-card">
+                <p style={{ margin: 0, fontSize: 12, color: "#94A3B8", lineHeight: 1.55 }}>
+                  {t(locale, "noRunsYet")}
+                </p>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* TAB 3: BATCH MATRIX RUNNER */}
+        {activeTab === "batch" && (
+          <>
+            <div className="nr-section-card">
+              <div className="nr-section-head">
+                <span className="nr-section-title">{t(locale, "batchCsvLabel")}</span>
+                <span className="nr-count-pill">{parsedBatchRows.length} rows</span>
+              </div>
+              <textarea
+                className="nr-textarea mono"
+                rows={5}
+                value={batchCsv}
+                onChange={(e) => setBatchCsv(e.target.value)}
+                data-testid="batch-csv-input"
+              />
+
+              <div className="nr-section-head">
+                <span className="nr-section-title">{t(locale, "batchVariantsLabel")}</span>
+                <span className="nr-count-pill">{variants.length}×</span>
+              </div>
+
+              <div className="nr-variant-list">
+                {variants.map((v) => (
+                  <span className="nr-variant-chip mono" key={v.id}>
+                    <span>{v.label}</span>
+                    {variants.length > 1 && (
+                      <button
+                        type="button"
+                        className="nr-variant-remove"
+                        onClick={() => setVariants((prev) => prev.filter((item) => item.id !== v.id))}
+                        aria-label={`Remove ${v.label}`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  type="text"
+                  className="nr-input"
+                  placeholder="e.g. 1:1 Square Neon"
+                  value={newVariantLabel}
+                  onChange={(e) => setNewVariantLabel(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="nr-btn"
+                  onClick={() => {
+                    const clean = newVariantLabel.trim();
+                    if (!clean) return;
+                    const id = clean.toLowerCase().replace(/[^a-z0-9]+/g, "_") || `var_${Date.now()}`;
+                    setVariants((prev) => [
+                      ...prev,
+                      { id, label: clean, overrides: { style: clean } },
+                    ]);
+                    setNewVariantLabel("");
+                  }}
+                >
+                  <Plus size={12} />
+                  <span>{t(locale, "addVariant")}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="nr-btn nr-btn-primary"
+                disabled={isRunningBatch}
+                onClick={() => onRunBatch(batchCsv, variants)}
+                data-testid="run-batch-btn"
+              >
+                <Zap size={13} />
+                <span>
+                  {isRunningBatch
+                    ? t(locale, "runningBatch")
+                    : `${t(locale, "runBatch")} (${parsedBatchRows.length}×${variants.length} = ${totalJobs})`}
+                </span>
+              </button>
+
+              {batchProgress && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div className="nr-preview-meta-row mono">
+                    <span>Batch Progress</span>
+                    <span>
+                      {batchProgress.completed}/{batchProgress.total}
+                    </span>
+                  </div>
+                  <div className="nr-bar-track">
+                    <div
+                      className="nr-bar-fill"
+                      style={{
+                        width: `${Math.round((batchProgress.completed / Math.max(1, batchProgress.total)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {batches.length > 0 ? (
+              batches.slice(0, 4).map((batch) => (
+                <div className="nr-section-card" key={batch.id} data-testid="batch-result-card">
+                  <div className="nr-section-head">
+                    <span className="nr-section-title">
+                      {t(locale, "batchJobs")} ({batch.completedJobs}/{batch.totalJobs})
+                    </span>
+                    <span className="mono" style={{ fontSize: 10.5, color: "#6ee7b7" }}>
+                      {batch.cacheHits} HIT · ${batch.costSavedUsd.toFixed(3)} saved
+                    </span>
+                  </div>
+
+                  {batch.failedJobs > 0 && (
+                    <button
+                      type="button"
+                      className="nr-btn nr-btn-emerald"
+                      disabled={isRunningBatch}
+                      onClick={() => onRunBatch(batchCsv, variants, batch.id)}
+                    >
+                      <RotateCcw size={12} />
+                      <span>{t(locale, "resumeFailed")}</span>
+                    </button>
+                  )}
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {batch.results.map((job) => {
+                      const rowSummary = Object.values(job.row).slice(0, 2).join(" · ");
+                      return (
+                        <div className="nr-batch-job" key={job.jobKey}>
+                          <div className="nr-waterfall-top">
+                            <span style={{ fontWeight: 600, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              #{job.rowIndex + 1} {rowSummary || job.jobKey}
+                            </span>
+                            <span className={`nr-status-chip ${job.status === "completed" ? "cached" : "failed"}`}>
+                              {job.variantLabel}
+                            </span>
+                          </div>
+                          <div className="nr-preview-meta-row mono">
+                            <span>
+                              {job.durationMs}ms · {job.cacheHits}H/{job.cacheMisses}M
+                            </span>
+                            <span style={{ color: "#6ee7b7" }}>
+                              ${job.costSavedUsd.toFixed(3)} saved
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="nr-section-card">
+                <p style={{ margin: 0, fontSize: 12, color: "#94A3B8", lineHeight: 1.55 }}>
+                  {t(locale, "noBatchesYet")}
+                </p>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </aside>
+  );
+};

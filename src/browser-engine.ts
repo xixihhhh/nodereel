@@ -1,0 +1,206 @@
+/**
+ * Browser-Safe Entry Point for NodeReel Studio (GitHub Pages Offline PWA Mode).
+ * GUARANTEED ZERO `node:*` imports — safe to bundle directly with Vite in browser RAM.
+ */
+
+export * from "./types/graph.js";
+export { canonicalStringify, computeCasKey, sha256Bytes, sha256Hex } from "./engine/hash.js";
+export {
+  autoLayoutWorkflow,
+  collectDownstream,
+  collectUpstream,
+  detectCyclesAndSchedule,
+  expandSubgraphs,
+  topologicalLayers,
+  validateWorkflow,
+} from "./engine/dag.js";
+export {
+  type CasStore,
+  type MemoryCasSnapshot,
+  MemoryCasStore,
+  type PruneOptions,
+  type PruneResult,
+  estimateOutputsByteSize,
+} from "./engine/cas-memory.js";
+export {
+  type BatchMatrixOptions,
+  type ExecuteWorkflowOptions,
+  WorkflowRunner,
+  executeWorkflow,
+  runBatchMatrix,
+} from "./engine/runner.js";
+export {
+  NODE_DEFINITIONS,
+  NODE_REGISTRY,
+  getNodeDefinition,
+  getNodesByCategory,
+  listNodeDefinitions,
+  listNodeMetadata,
+} from "./nodes/registry.js";
+export {
+  buildMediaPreviewSvg,
+  interpolateTemplate,
+  parseCsvRows,
+  seededUnitValues,
+} from "./nodes/helpers.js";
+export { buildFcpxmlV110, type UnifiedShotManifestV1 } from "./nodes/ecosystem-nodes.js";
+export {
+  AB_THUMBNAIL_COVER_FACTORY_TEMPLATE,
+  AI_SHORT_DRAMA_TEMPLATE,
+  BUILTIN_TEMPLATES,
+  ECOMMERCE_BATCH_ADS_TEMPLATE,
+  MULTILINGUAL_DUB_BURNIN_TEMPLATE,
+  PODCAST_TO_VERTICAL_REELS_TEMPLATE,
+  getBuiltinTemplate,
+} from "./templates/builtin.js";
+
+import {
+  type MemoryCasSnapshot,
+  MemoryCasStore,
+  type PruneOptions,
+  type PruneResult,
+} from "./engine/cas-memory.js";
+import {
+  type BatchMatrixOptions,
+  type ExecuteWorkflowOptions,
+  executeWorkflow,
+  runBatchMatrix,
+} from "./engine/runner.js";
+import type {
+  BatchMatrixRecord,
+  CacheStats,
+  RunEvent,
+  RunRecord,
+  WorkflowDocument,
+} from "./types/graph.js";
+
+export interface BrowserStudioSnapshot {
+  version: "1.0";
+  cas: MemoryCasSnapshot;
+  runs: RunRecord[];
+  batches: BatchMatrixRecord[];
+  workflows: WorkflowDocument[];
+}
+
+/**
+ * Stateful Browser Studio Runtime mirroring the local HTTP/SQLite runtime contract
+ * 100% locally in browser RAM with zero network calls (`0 B` cloud upload).
+ */
+export class BrowserStudioEngine {
+  public readonly cas = new MemoryCasStore();
+  private runs: RunRecord[] = [];
+  private batches: BatchMatrixRecord[] = [];
+  private workflows = new Map<string, WorkflowDocument>();
+
+  async runWorkflow(
+    workflow: WorkflowDocument,
+    options: Omit<ExecuteWorkflowOptions, "cas" | "mode"> = {}
+  ): Promise<RunRecord> {
+    const run = await executeWorkflow(workflow, {
+      ...options,
+      cas: this.cas,
+      mode: "browser",
+      dryRun: options.dryRun ?? true,
+    });
+    this.runs = [run, ...this.runs].slice(0, 50);
+    return run;
+  }
+
+  async runBatch(
+    workflow: WorkflowDocument,
+    options: Omit<BatchMatrixOptions, "cas" | "mode"> & { resumeBatchId?: string } = {}
+  ): Promise<BatchMatrixRecord> {
+    const previousBatch = options.resumeBatchId
+      ? this.batches.find((b) => b.id === options.resumeBatchId)
+      : options.previousBatch;
+    const batch = await runBatchMatrix(workflow, {
+      ...options,
+      previousBatch,
+      cas: this.cas,
+      mode: "browser",
+      dryRun: options.dryRun ?? true,
+    });
+    const idx = this.batches.findIndex((b) => b.id === batch.id);
+    if (idx >= 0) {
+      this.batches[idx] = batch;
+    } else {
+      this.batches = [batch, ...this.batches].slice(0, 20);
+    }
+    return batch;
+  }
+
+  getRuns(): RunRecord[] {
+    return this.runs.map((r) => structuredClone(r));
+  }
+
+  getRun(id: string): RunRecord | undefined {
+    const found = this.runs.find((r) => r.id === id);
+    return found ? structuredClone(found) : undefined;
+  }
+
+  getBatches(): BatchMatrixRecord[] {
+    return this.batches.map((b) => structuredClone(b));
+  }
+
+  saveWorkflow(wf: WorkflowDocument): WorkflowDocument {
+    const now = new Date().toISOString();
+    const copy: WorkflowDocument = {
+      ...structuredClone(wf),
+      createdAt: wf.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.workflows.set(copy.id, copy);
+    return structuredClone(copy);
+  }
+
+  listWorkflows(): WorkflowDocument[] {
+    return [...this.workflows.values()].map((w) => structuredClone(w));
+  }
+
+  deleteWorkflow(id: string): boolean {
+    return this.workflows.delete(id);
+  }
+
+  getCacheStats(): Promise<CacheStats> {
+    return this.cas.stats();
+  }
+
+  pruneCache(options: PruneOptions = {}): Promise<PruneResult> {
+    return this.cas.prune(options);
+  }
+
+  clearCache(): Promise<void> {
+    return this.cas.clear();
+  }
+
+  exportSnapshot(): BrowserStudioSnapshot {
+    return {
+      version: "1.0",
+      cas: this.cas.exportSnapshot(),
+      runs: this.getRuns(),
+      batches: this.getBatches(),
+      workflows: this.listWorkflows(),
+    };
+  }
+
+  importSnapshot(snapshot: Partial<BrowserStudioSnapshot>): void {
+    if (snapshot.cas) this.cas.importSnapshot(snapshot.cas);
+    if (Array.isArray(snapshot.runs)) this.runs = snapshot.runs.slice(0, 50);
+    if (Array.isArray(snapshot.batches)) this.batches = snapshot.batches.slice(0, 20);
+    if (Array.isArray(snapshot.workflows)) {
+      this.workflows.clear();
+      for (const wf of snapshot.workflows) {
+        this.workflows.set(wf.id, structuredClone(wf));
+      }
+    }
+  }
+
+  /** Helper to observe events cleanly with typed callback. */
+  createEventCollector(): { events: RunEvent[]; onEvent: (ev: RunEvent) => void } {
+    const events: RunEvent[] = [];
+    return {
+      events,
+      onEvent: (ev) => events.push(ev),
+    };
+  }
+}

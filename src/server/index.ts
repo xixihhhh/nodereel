@@ -15,6 +15,9 @@
  *   POST   /api/runs
  *   GET    /api/runs
  *   GET    /api/runs/:id
+ *   GET    /api/runs/:id/snapshot
+ *   POST   /api/runs/:id/diff
+ *   POST   /api/runs/:id/restore      (returns a detached draft, never executes)
  *   GET    /api/runs/:id/stream       (SSE live node execution & cache events)
  *   POST   /api/batch
  *   GET    /api/batch
@@ -24,6 +27,7 @@
  *   GET    /api/artifacts/:hash
  */
 
+import { importVideo } from "./import-video.js";
 import { pipeline } from "node:stream/promises";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import {
@@ -260,13 +264,26 @@ export async function createStudioServer(
         sendJson(res, 200, {
           ok: true,
           name: "nodereel",
-          version: "0.2.0",
+          version: "0.3.0",
           mode: "local",
           ffmpegAvailable,
           workspaceDir: workspace.workspaceDir,
           nodeCount: listNodeMetadata().length,
           templateCount: workspace.listTemplates().length,
         });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/media/import") {
+        if ((origin && origin !== reqUrl.origin) || req.headers["x-nodereel-import"] !== "video") {
+          sendJson(res, 403, { error: "Choose a video in Local Studio." });
+          return;
+        }
+        try {
+          sendJson(res, 201, await importVideo(workspace, req));
+        } catch (error) {
+          sendJson(res, 422, { error: error instanceof Error ? error.message : "Could not import video." });
+        }
         return;
       }
 
@@ -471,11 +488,33 @@ export async function createStudioServer(
         return;
       }
 
+      const snapshotRoute = pathname.match(/^\/api\/runs\/([^/]+)\/(snapshot|diff|restore)$/);
+      if (snapshotRoute && method === (snapshotRoute[2] === "snapshot" ? "GET" : "POST")) {
+        const id = decodeURIComponent(snapshotRoute[1]!);
+        const snapshot = workspace.sqlite.getRunSnapshot(id);
+        if (!snapshot) {
+          sendJson(res, 404, { error: "No workflow snapshot for this run." });
+        } else if (snapshotRoute[2] === "diff") {
+          const { workflow } = await readJsonBody(req);
+          if (!workflow || typeof workflow !== "object" || !Array.isArray((workflow as WorkflowDocument).nodes) ||
+              !Array.isArray((workflow as WorkflowDocument).edges)) {
+            sendJson(res, 400, { error: "Provide a workflow to compare." });
+          } else sendJson(res, 200, { changes: workspace.sqlite.compareRun(id, workflow as WorkflowDocument) });
+        } else if (snapshotRoute[2] === "restore") {
+          sendJson(res, 200, { workflow: workspace.sqlite.restoreRun(id) });
+        } else sendJson(res, 200, { snapshot });
+        return;
+      }
+
       // GET /api/runs/:id
       const runMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
       if (method === "GET" && runMatch) {
         const runId = decodeURIComponent(runMatch[1]!);
         const run = workspace.sqlite.getRun(runId);
+        if (!run && streams.has(runId) && !streams.get(runId)?.done) {
+          sendJson(res, 202, { runId, status: "running" });
+          return;
+        }
         if (!run) {
           sendJson(res, 404, { error: `Run "${runId}" not found` });
           return;
@@ -559,6 +598,11 @@ export async function createStudioServer(
           return;
         }
         if (reqUrl.searchParams.get("raw") === "1" && entry.filePath && existsSync(entry.filePath)) {
+          const digest = reqUrl.searchParams.get("sha256");
+          if (digest && !Object.values(entry.outputs).some((a) => a.filePath === entry.filePath && a.fileSha256 === digest)) {
+            sendJson(res, 409, { error: "The file has changed since this run." });
+            return;
+          }
           await streamArtifact(req, res, entry.filePath, entry.mimeType || "application/octet-stream");
           return;
         }
@@ -572,7 +616,7 @@ export async function createStudioServer(
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           `<!doctype html><html><body style="background:#0B0D10;color:#E2E8F0;font-family:ui-monospace,monospace;padding:32px">` +
-            `<h2>NodeReel Local Studio API v0.2.0</h2>` +
+            `<h2>NodeReel Local Studio API v0.3.0</h2>` +
             `<p>API running at <code>/api/health</code>. Build studio web bundle into <code>docs/</code> to serve the canvas UI.</p>` +
             `</body></html>`
         );

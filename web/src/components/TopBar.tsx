@@ -1,3 +1,4 @@
+import { demoNodes } from "../utils/demo-nodes.js";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Command,
@@ -71,7 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="nr-topbar">
       <div className="nr-topbar-group">
-        <div className="nr-brand" title="NodeReel v0.2.0">
+        <div className="nr-brand" title="NodeReel v0.3.0">
           <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
             <rect width="32" height="32" rx="7" fill="#14171D" stroke="#2D3545" strokeWidth="1.2" />
             <path
@@ -150,12 +151,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="nr-select"
           aria-label="Workflow Template"
           data-testid="template-select"
+          disabled={isRunning}
           value={activeTemplateId}
           onChange={(e) => onSelectTemplate(e.target.value)}
         >
           {templates.map((tpl) => (
             <option key={tpl.id} value={tpl.id}>
               {locale === "zh" && tpl.nameZh ? tpl.nameZh : tpl.name}
+              {demoNodes(tpl).length > 0 ? (locale === "zh" ? " · 含演示" : " · Demo steps") : ""}
             </option>
           ))}
         </select>

@@ -49,7 +49,7 @@ describe("PWA scope", () => {
         addEventListener: (type: string, handler: (ev: TestEvent) => void) => { listeners[type] = handler; },
       },
       caches: {
-        open, delete: remove, keys: async () => ["another-pwa-v1", "nodereel-pwa-v0.1.0", "nodereel-pwa-v0.2.0", "nodereel-other"],
+        open, delete: remove, keys: async () => ["another-pwa-v1", "nodereel-pwa-v0.1.0", "nodereel-pwa-v0.3.0", "nodereel-other"],
       },
     });
     let activated!: Promise<unknown>;
@@ -67,6 +67,6 @@ describe("PWA scope", () => {
     listeners.fetch!({ request: { url: scope + "index.html", method: "GET", mode: "navigate" }, respondWith });
     const cached = await respondWith.mock.calls[0]![0] as Response;
     expect(await cached.text()).toBe("scope-only");
-    expect(open).toHaveBeenCalledWith("nodereel-pwa-v0.2.0");
+    expect(open).toHaveBeenCalledWith("nodereel-pwa-v0.3.0");
   });
 });

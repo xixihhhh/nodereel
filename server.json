@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.xixihhhh/nodereel",
+  "title": "NodeReel",
+  "description": "Run and inspect local media workflows with FFmpeg, run snapshots and reusable artifacts.",
+  "version": "0.3.0",
+  "repository": {
+    "source": "github",
+    "url": "https://github.com/xixihhhh/nodereel"
+  },
+  "websiteUrl": "https://github.com/xixihhhh/nodereel/blob/v0.3.0/README.md#10-tool-stdio-mcp-server-nodereel-mcp"
+}

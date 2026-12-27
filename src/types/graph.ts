@@ -188,6 +188,8 @@ export interface ArtifactPreview {
     | "json"
     | "bundle";
   summary: string;
+  /** Decoded, non-synthetic thumbnail of the output bytes. */
+  thumbnailDataUrl?: string;
   svgDataUrl?: string;
   waveform?: number[];
   durationSec?: number;
@@ -299,6 +301,9 @@ export interface ExecutionReceipt {
 }
 
 export interface NodeRunRecord extends ExecutionReceipt {
+  remoteJobId?: string;
+  progress?: number;
+  progressMessage?: string;
   id: string;
   runId: string;
   nodeId: string;
@@ -318,7 +323,20 @@ export interface NodeRunRecord extends ExecutionReceipt {
   error?: string;
 }
 
+export interface RunSnapshot {
+  workflow: WorkflowDocument;
+  parameters: Record<string, Record<string, unknown>>;
+  nodeVersions: Record<string, string>;
+  batchRow?: Record<string, unknown>;
+  batchVariant?: BatchVariant;
+  subgraphs?: Record<string, WorkflowDocument>;
+  dryRun: boolean;
+  fromNodeId?: string;
+}
+
 export interface RunRecord {
+  /** Runs saved before 0.3 have no snapshot. Never substitute the latest graph. */
+  snapshot?: RunSnapshot;
   id: string;
   workflowId: string;
   workflowName: string;
@@ -501,6 +519,7 @@ export interface BatchMatrixRecord {
 }
 
 export interface MediaOperationRequest {
+  reportProgress?: (progress: number, message: string) => void;
   signal?: AbortSignal;
   operation:
     | "video.trim"
@@ -558,6 +577,8 @@ export interface SourceInfo {
 }
 
 export interface MediaExecutor {
+  resolveSource?(filePath: string, signal?: AbortSignal): Promise<string>;
+  previewFile?(path: string, kind: "video" | "audio" | "image", signal?: AbortSignal): Promise<Pick<ArtifactPreview, "thumbnailDataUrl" | "waveform">>;
   fingerprintFile?: FileHasher;
   inspectSource?(filePath: string, signal?: AbortSignal): Promise<SourceInfo>;
   isAvailable(): Promise<boolean>;
@@ -565,6 +586,8 @@ export interface MediaExecutor {
 }
 
 export interface AiRequest {
+  cacheKey?: string;
+  onRemoteJob?: (jobId: string) => void;
   signal?: AbortSignal;
   kind:
     | "chat"
@@ -583,6 +606,8 @@ export interface AiRequest {
 }
 
 export interface AiResponse {
+  jobId?: string;
+  gatewayMode?: string;
   live: boolean;
   provider: string;
   model: string;
@@ -595,6 +620,7 @@ export interface AiResponse {
 }
 
 export interface AiClient {
+  gatewayMode?(signal?: AbortSignal): Promise<string>;
   /** Non-secret identity for separating provider backends. */
   cacheScope?(provider: string): string;
   hasLiveCredentials(provider?: string): boolean;
@@ -621,6 +647,7 @@ export interface ArtifactWriter {
 }
 
 export interface NodeExecutionContext {
+  onRemoteJob?: (jobId: string) => void;
   runId: string;
   node: WorkflowNode;
   inputs: Record<string, ArtifactValue>;

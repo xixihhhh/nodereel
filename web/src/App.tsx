@@ -7,7 +7,8 @@ import {
   Workflow as WorkflowIcon,
 } from "lucide-react";
 import {
-  AI_SHORT_DRAMA_TEMPLATE,
+  LOCAL_DELIVERY_TEMPLATE,
+  compareWorkflow,
   BUILTIN_TEMPLATES,
   type BatchMatrixRecord,
   type BatchVariant,
@@ -79,7 +80,7 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [health, setHealth] = useState<RuntimeHealthInfo>({
     mode: "browser",
-    version: "0.2.0",
+    version: "0.3.0",
     ffmpegAvailable: false,
   });
   const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({
@@ -96,7 +97,7 @@ export const App: React.FC = () => {
   );
 
   const [history, setHistory] = useState<HistoryStack<WorkflowDocument>>(() =>
-    createHistoryStack(cloneWorkflow(AI_SHORT_DRAMA_TEMPLATE))
+    createHistoryStack(cloneWorkflow(LOCAL_DELIVERY_TEMPLATE))
   );
   const workflow = history.present;
 
@@ -121,6 +122,7 @@ export const App: React.FC = () => {
   const [cmdOpen, setCmdOpen] = useState(false);
 
   const [isRunning, setIsRunning] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [runProgressText, setRunProgressText] = useState<string | undefined>(undefined);
   const [nodeRuns, setNodeRuns] = useState<Record<string, NodeRunRecord>>({});
   const [runs, setRuns] = useState<RunRecord[]>([]);
@@ -259,6 +261,7 @@ export const App: React.FC = () => {
       const tpl = templates.find((item) => item.id === templateId);
       if (!tpl) return;
       setHistory(createHistoryStack(cloneWorkflow(tpl)));
+      setRightTab("inspect");
       setNodeRuns({});
       setSelectedNodeId(null);
       setFitTrigger((n) => n + 1);
@@ -410,6 +413,7 @@ export const App: React.FC = () => {
 
   const handleUpdateNodeParam = useCallback(
     (nodeId: string, key: string, value: unknown) => {
+      setNodeRuns({});
       commitWorkflow((wf) => ({
         ...wf,
         nodes: wf.nodes.map((n) =>
@@ -419,6 +423,25 @@ export const App: React.FC = () => {
     },
     [commitWorkflow]
   );
+
+  const chooseVideo = useCallback(async (file: File) => {
+    if (importing || isRunning || health.mode !== "local") return;
+    setImporting(true);
+    try {
+      const res = await fetch("./api/media/import", {
+        method: "POST", body: file, headers: { "X-NodeReel-Import": "video" },
+      });
+      const result = await res.json() as { filePath?: string };
+      if (!res.ok || !result.filePath) throw new Error();
+      handleUpdateNodeParam("src", "filePath", result.filePath);
+      showToast(locale === "zh" ? `已导入 ${file.name}` : `Imported ${file.name}`, "success");
+    } catch {
+      showToast(locale === "zh" ? "请选择不超过512 MiB的MP4、MOV或WebM。较大的文件请在素材输入节点填写本地路径。" :
+        "Choose an MP4, MOV or WebM up to 512 MiB. Enter a local path for larger files.", "error");
+    } finally {
+      setImporting(false);
+    }
+  }, [health.mode, isRunning, importing, handleUpdateNodeParam, locale, showToast]);
 
   const handleAutoLayout = useCallback(() => {
     commitWorkflow((wf) => autoLayoutWorkflow(wf, { columnGap: 320, rowGap: 230 }));
@@ -447,7 +470,7 @@ export const App: React.FC = () => {
 
   const handleRunWorkflow = useCallback(
     async (fromNodeId?: string) => {
-      if (isRunning) return;
+      if (isRunning || importing) return;
       setIsRunning(true);
       let completedCount = 0;
       const total = workflow.nodes.length;
@@ -480,6 +503,12 @@ export const App: React.FC = () => {
               attempts: ev.attempt,
             },
           }));
+        } else if (ev.type === "node:progress") {
+          setNodeRuns((prev) => {
+            const item = prev[ev.nodeId];
+            if (!item || item.status !== "running" || item.runId !== ev.runId) return prev;
+            return { ...prev, [ev.nodeId]: { ...item, progress: ev.progress, progressMessage: ev.message } };
+          });
         } else if (ev.type === "node:cache_hit") {
           completedCount += 1;
           setRunProgressText(`${completedCount}/${total}`);
@@ -589,7 +618,7 @@ export const App: React.FC = () => {
         setRunProgressText(undefined);
       }
     },
-    [isRunning, workflow, runtime, locale, showToast]
+    [isRunning, importing, workflow, runtime, locale, showToast]
   );
 
   const handleClearCache = useCallback(async () => {
@@ -683,18 +712,32 @@ export const App: React.FC = () => {
     (runId: string) => {
       setActiveRunId(runId);
       const found = runs.find((r) => r.id === runId);
-      if (found) {
+      if (found?.snapshot && compareWorkflow(found.snapshot, workflow).length) {
+        setNodeRuns({});
+      } else if (found && found.workflowId === workflow.id) {
         const map: Record<string, NodeRunRecord> = {};
         for (const nr of found.nodeRuns) map[nr.nodeId] = nr;
         setNodeRuns(map);
       }
     },
-    [runs]
+    [runs, workflow]
   );
+
+  const restoreRun = useCallback((run: RunRecord) => {
+    if (!run.snapshot || isRunning || isRunningBatch) return;
+    const restored = cloneWorkflow(run.snapshot.workflow);
+    setHistory((prev) => pushHistory(prev, restored));
+    setSelectedNodeId(null);
+    setNodeRuns(Object.fromEntries(run.nodeRuns.map((node) => [node.nodeId, node])));
+    setFitTrigger((n) => n + 1);
+    setMobileTab("canvas");
+    showToast(locale === "zh" ? "已恢复画布，可撤销。未重新运行。" : "Canvas restored. Undo is available. No jobs were started.", "info");
+  }, [isRunning, isRunningBatch, locale, showToast]);
 
   const handleFocusNode = useCallback(
     (nodeId: string) => {
       setSelectedNodeId(nodeId);
+      setRightTab("inspect");
       const target = workflow.nodes.find((n) => n.id === nodeId);
       if (target) {
         setViewport((vp) => ({
@@ -735,12 +778,12 @@ export const App: React.FC = () => {
         onSelectTemplate={handleSelectTemplate}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
-        onUndo={() => setHistory((prev) => undoHistory(prev))}
-        onRedo={() => setHistory((prev) => redoHistory(prev))}
+        onUndo={() => { setNodeRuns({}); setHistory((prev) => undoHistory(prev)); }}
+        onRedo={() => { setNodeRuns({}); setHistory((prev) => redoHistory(prev)); }}
         onOpenCommandPalette={() => setCmdOpen(true)}
         onExportJson={handleExportJson}
         onImportJson={handleImportFile}
-        isRunning={isRunning}
+        isRunning={isRunning || importing}
         runProgressText={runProgressText}
         onRunWorkflow={() => void handleRunWorkflow()}
       />
@@ -796,6 +839,10 @@ export const App: React.FC = () => {
           runs={runs}
           activeRunId={activeRunId}
           onSelectRun={handleSelectRun}
+          onRestoreRun={restoreRun}
+          local={health.mode === "local"}
+          onChooseVideo={chooseVideo}
+          importing={importing}
           onFocusNode={handleFocusNode}
           cacheStats={cacheStats}
           onClearCache={() => void handleClearCache()}

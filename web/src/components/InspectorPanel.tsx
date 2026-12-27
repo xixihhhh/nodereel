@@ -1,3 +1,5 @@
+import { demoHint, demoNodes } from "../utils/demo-nodes.js";
+import { RunSnapshotPanel } from "./RunSnapshotPanel.js";
 import { readableError, runNotice } from "../utils/run-notice.js";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -19,6 +21,7 @@ import {
   type BatchVariant,
   type CacheStats,
   NODE_CATEGORIES,
+  NODE_REGISTRY,
   type NodeDefinitionMetadata,
   type NodeParamSchema,
   type NodeRunRecord,
@@ -51,6 +54,10 @@ export interface InspectorPanelProps {
   runs: RunRecord[];
   activeRunId: string | null;
   onSelectRun: (runId: string) => void;
+  onRestoreRun: (run: RunRecord) => void;
+  local: boolean;
+  onChooseVideo: (file: File) => void;
+  importing: boolean;
   onFocusNode: (nodeId: string) => void;
   cacheStats: CacheStats;
   onClearCache: () => void;
@@ -87,6 +94,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   runs,
   activeRunId,
   onSelectRun,
+  onRestoreRun,
+  local,
+  onChooseVideo,
+  importing,
   onFocusNode,
   cacheStats,
   onClearCache,
@@ -122,6 +133,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     [runs, activeRunId]
   );
 
+  const demos = demoNodes(workflow);
+  const source = workflow.nodes.find(n => n.id === "src" && n.type === "input.media");
   const selectedFile = selectedNodeRun && Object.values(selectedNodeRun.outputs ?? {})[0];
   const selectedMedia = selectedNodeRun?.verified && selectedFile?.fileSha256
     ? `./api/artifacts/${selectedNodeRun.cacheKey}?raw=1` : undefined;
@@ -193,6 +206,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
           <input
             type="number"
+            aria-label={label}
             className="nr-input mono"
             value={Number.isFinite(numVal) ? numVal : 0}
             min={schema.min}
@@ -226,6 +240,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <span className="nr-field-label">{label}</span>
         <input
           type="text"
+          aria-label={label}
           className="nr-input"
           value={String(rawVal ?? "")}
           placeholder={schema.placeholder}
@@ -308,6 +323,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     {locale === "zh" ? selectedDef.descriptionZh : selectedDef.descriptionEn}
                   </p>
 
+                  {selectedDef.capability === "demo" && (
+                    <p className="nr-demo-step">{demoHint(selectedNode.type, locale)}</p>
+                  )}
                   <div className="nr-field">
                     <span className="nr-field-label">
                       <span>Label</span>
@@ -395,6 +413,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           : `${selectedNodeRun.durationMs}ms`}
                       </span>
                     </div>
+                    {selectedNodeRun.remoteJobId && <div className="nr-audit-label mono">
+                      {locale === "zh" ? "网关任务" : "Gateway job"} · {selectedNodeRun.remoteJobId}
+                    </div>}
                     {Object.values(selectedNodeRun.outputs ?? {}).filter((a) => a.filePath && a.fileSha256).map((a, i) => (
                       <div key={i} style={{ overflowWrap: "anywhere", fontSize: 11 }}>
                         {a.filePath}<br /><span className="mono">SHA-256 {a.fileSha256}</span>
@@ -408,6 +429,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     )}
                     {selectedMedia && selectedFile?.type === "image" && (
                       <img src={selectedMedia} alt={selectedFile.preview.summary} style={{ width: "100%" }} />
+                    )}
+                    {!selectedNodeRun.verified && selectedNodeRun.preview?.thumbnailDataUrl && (
+                      <img src={selectedNodeRun.preview.thumbnailDataUrl} alt={selectedNodeRun.preview.summary} style={{ width: "100%" }} />
                     )}
                     {!selectedNodeRun.verified && selectedNodeRun.preview?.svgDataUrl && (
                       <div className="nr-preview-media-wrap" style={{ height: 120 }}>
@@ -460,10 +484,43 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     {locale === "zh" && workflow.nameZh ? workflow.nameZh : workflow.name}
                   </div>
                   <p style={{ margin: 0, fontSize: 11.5, color: "#94A3B8", lineHeight: 1.5 }}>
-                    {locale === "zh" && workflow.descriptionZh
-                      ? workflow.descriptionZh
-                      : workflow.description}
+                    {workflow.id === "local-delivery" && source && source.params.filePath !== "sample://local-delivery"
+                      ? locale === "zh" ? "已换成你的视频，运行后可下载 MP4 和 ZIP。" : "Your video is selected. Run to download the MP4 and ZIP."
+                      : locale === "zh" && workflow.descriptionZh ? workflow.descriptionZh : workflow.description}
                   </p>
+                  {workflow.id === "local-delivery" && source && (
+                    <div className="nr-delivery-intro">
+                      {local ? (
+                        <>
+                          <label className="nr-btn">
+                            {importing ? (locale === "zh" ? "导入中…" : "Importing…") : locale === "zh" ? "更换视频" : "Change video"}
+                            <input type="file" data-testid="choose-video" accept="video/mp4,video/webm,video/quicktime" hidden
+                              disabled={isRunning || importing} onChange={(event) => {
+                                const file = event.currentTarget.files?.[0];
+                                if (file) onChooseVideo(file);
+                                event.currentTarget.value = "";
+                              }} />
+                          </label>
+                          <button className="nr-btn" disabled={isRunning || importing} onClick={() => onFocusNode("src")}>
+                            {locale === "zh" ? "输入文件路径" : "Enter a file path"}
+                          </button>
+                        </>
+                      ) : (
+                        <span>{locale === "zh" ? "网页版只预览流程，导出 MP4 和 ZIP 请打开本地工作台。" :
+                          "Browser preview only. Open Local Studio to export MP4 and ZIP."}</span>
+                      )}
+                    </div>
+                  )}
+                  {demos.length > 0 && <div className="nr-demo-list" data-testid="demo-steps">
+                    <strong>{locale === "zh" ? "演示步骤" : "Demo steps"}</strong>
+                    {demos.map((n) => {
+                      const def = NODE_REGISTRY.get(n.type)!;
+                      return <button key={n.id} type="button" className="nr-demo-step" onClick={() => onFocusNode(n.id)}>
+                        <strong>{locale === "zh" ? def.labelZh : def.labelEn}</strong>
+                        <span>{demoHint(n.type, locale)}</span>
+                      </button>;
+                    })}
+                  </div>}
                   <div className="nr-metrics-grid">
                     <div className="nr-metric-box">
                       <div className="nr-metric-label">Topology</div>
@@ -589,6 +646,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             {inspectedRun ? (
               <>
+                {local && inspectedRun.verified && (
+                  <div className="nr-delivery-links">
+                    {inspectedRun.nodeRuns.filter((n) => n.verified && ["output.save_asset", "output.zip_bundle"].includes(n.nodeType)).map((n) => {
+                      const artifact = Object.values(n.outputs ?? {})[0];
+                      const name = artifact?.filePath?.split(/[\\/]/).pop();
+                      return name && artifact?.fileSha256 ? <a key={n.id} className="nr-btn nr-btn-emerald"
+                        download={name} href={`./api/artifacts/${n.cacheKey}?raw=1&sha256=${artifact.fileSha256}`}>{name}</a> : null;
+                    })}
+                  </div>
+                )}
+                <RunSnapshotPanel run={inspectedRun} current={workflow} locale={locale}
+                  disabled={isRunning || isRunningBatch} onRestore={onRestoreRun} />
                 <div className="nr-section-card">
                   <div className="nr-section-head">
                     <span className="nr-section-title">{t(locale, "executionWaterfall")}</span>
@@ -661,7 +730,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             {run.workflowName}
                           </div>
                           <div className="mono" style={{ fontSize: 10, color: "#64748B" }}>
-                            {run.status === "failed" ? t(locale, "runFailed") : run.verified ? t(locale, "verified") : t(locale, "demo")} · {run.durationMs}ms · {run.cacheHits}H/{run.cacheMisses}M
+                            {new Date(run.startedAt).toLocaleTimeString()} · {run.status === "failed" ? t(locale, "runFailed") : run.verified ? t(locale, "verified") : t(locale, "demo")} · {run.durationMs}ms · {run.cacheHits}H/{run.cacheMisses}M
                           </div>
                         </div>
                         <span className="mono" style={{ fontSize: 10.5, color: "#6ee7b7", flexShrink: 0 }}>

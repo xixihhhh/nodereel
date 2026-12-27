@@ -1,3 +1,4 @@
+import { progressLabel } from "../utils/demo-nodes.js";
 import React from "react";
 import {
   AudioLines,
@@ -87,9 +88,12 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
       (def ? (locale === "zh" ? def.labelZh : def.labelEn) : node.type);
 
     const statusBadge = (() => {
-      if (!runtimeRecord) return null;
+      if (!runtimeRecord) return def?.capability === "demo"
+        ? <span className="nr-status-chip preview">{locale === "zh" ? "演示" : "DEMO"}</span> : null;
       if (runtimeRecord.status === "running") {
-        return <span className="nr-status-chip running">RUNNING</span>;
+        return <span className="nr-status-chip running">
+          {runtimeRecord.progress !== undefined ? `${Math.round(runtimeRecord.progress)}%` : locale === "zh" ? "运行中" : "RUNNING"}
+        </span>;
       }
       if (runtimeRecord.status === "failed") {
         return <span title={runtimeRecord.error} className="nr-status-chip failed">{locale === "zh" ? "失败" : "ERROR"}</span>;
@@ -210,12 +214,20 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
           </div>
         </div>
 
+        {runtimeRecord?.status === "running" && runtimeRecord.progress !== undefined && (
+          <div className="nr-node-progress">
+            <div className="nr-audit-label">{progressLabel(runtimeRecord.progressMessage ?? "", locale)}</div>
+            <progress max={100} value={runtimeRecord.progress} aria-label={title} />
+          </div>
+        )}
+
         {preview && (
           <div className="nr-node-preview">
-            {preview.svgDataUrl && (preview.kind === "image" || preview.kind === "video") ? (
+            {(preview.thumbnailDataUrl || (!runtimeRecord?.verified && preview.svgDataUrl)) && (preview.kind === "image" || preview.kind === "video") ? (
               <div className="nr-preview-media-wrap">
                 <img
-                  src={preview.svgDataUrl}
+                  src={preview.thumbnailDataUrl ?? preview.svgDataUrl}
+                  data-source={preview.thumbnailDataUrl ? "decoded" : "demo"}
                   alt={preview.summary}
                   className="nr-preview-media-img"
                   draggable={false}
@@ -232,12 +244,12 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
                     <span
                       key={idx}
                       className="nr-waveform-bar"
-                      style={{ height: `${Math.max(12, Math.round(val * 100))}%` }}
+                      style={{ height: `${Math.max(0, Math.round(Math.sqrt(val) * 100))}%` }}
                     />
                   ))}
                 </div>
                 <div className="nr-preview-meta-row mono">
-                  <span>{preview.lufs !== undefined ? `${preview.lufs.toFixed(1)} LUFS` : "48kHz WAV"}</span>
+                  <span>{preview.lufs !== undefined ? `${preview.lufs.toFixed(1)} LUFS` : (runtimeRecord?.verified ? (locale === "zh" ? "音频波形" : "Audio waveform") : "DEMO")}</span>
                   <span>{preview.durationSec ? `${preview.durationSec}s` : preview.badge ?? "AUDIO"}</span>
                 </div>
               </div>

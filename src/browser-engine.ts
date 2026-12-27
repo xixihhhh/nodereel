@@ -4,6 +4,7 @@
  */
 
 export * from "./types/graph.js";
+export { compareWorkflow, type WorkflowChange } from "./engine/snapshots.js";
 export { canonicalStringify, computeCasKey, sha256Bytes, sha256Hex } from "./engine/hash.js";
 export {
   autoLayoutWorkflow,
@@ -47,6 +48,7 @@ export { buildFcpxmlV110, type UnifiedShotManifestV1 } from "./nodes/ecosystem-n
 export {
   AB_THUMBNAIL_COVER_FACTORY_TEMPLATE,
   AI_SHORT_DRAMA_TEMPLATE,
+  LOCAL_DELIVERY_TEMPLATE,
   BUILTIN_TEMPLATES,
   ECOMMERCE_BATCH_ADS_TEMPLATE,
   MULTILINGUAL_DUB_BURNIN_TEMPLATE,

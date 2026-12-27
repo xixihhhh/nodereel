@@ -1,6 +1,7 @@
 {
   "name": "nodereel",
-  "version": "0.2.0",
+  "mcpName": "io.github.xixihhhh/nodereel",
+  "version": "0.3.0",
   "description": "Local-first multimodal node workflow OS — 42 typed nodes, verified FFmpeg exports, SQLite + SHA-256 cache, batch recovery and BYOK, CLI & MCP server.",
   "type": "module",
   "license": "MIT",
@@ -54,6 +55,7 @@
     "examples",
     "docs",
     "skills",
+    "server.json",
     "README.md",
     "README.zh-CN.md",
     "LICENSE"
@@ -83,7 +85,7 @@
     "@types/react-dom": "^18.3.7",
     "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "lucide-react": "^0.475.0",
+    "lucide-react": "^1.96.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.8.0",

@@ -100,9 +100,9 @@ describe("42+ Production Nodes Registry & Execution", () => {
   });
 });
 
-describe("5 Prebuilt Templates & Ecosystem Interop", () => {
-  it("keeps all 5 built-in templates valid and synchronized with templates/*.nodereel.json", () => {
-    expect(BUILTIN_TEMPLATES).toHaveLength(5);
+describe("6 Prebuilt Templates & Ecosystem Interop", () => {
+  it("keeps all 6 built-in templates valid and synchronized with templates/*.nodereel.json", () => {
+    expect(BUILTIN_TEMPLATES).toHaveLength(6);
     for (const tpl of BUILTIN_TEMPLATES) {
       const validation = validateWorkflow(tpl, NODE_REGISTRY);
       expect(validation.valid, `Template ${tpl.id} invalid: ${JSON.stringify(validation.issues)}`).toBe(true);
@@ -116,7 +116,7 @@ describe("5 Prebuilt Templates & Ecosystem Interop", () => {
     }
   });
 
-  it("runs all 5 built-in templates end-to-end in BrowserStudioEngine and hits 100% CAS on 2nd run", async () => {
+  it("runs all 6 built-in templates end-to-end in BrowserStudioEngine and hits 100% CAS on 2nd run", async () => {
     const engine = new BrowserStudioEngine();
     for (const tpl of BUILTIN_TEMPLATES) {
       const first = await engine.runWorkflow(tpl, { dryRun: true });
@@ -134,7 +134,7 @@ describe("5 Prebuilt Templates & Ecosystem Interop", () => {
 
   it("emits valid shot-manifest v1.0 and DaVinci Resolve FCPXML v1.10 from AI Short-Drama Pipeline", async () => {
     const engine = new BrowserStudioEngine();
-    const drama = BUILTIN_TEMPLATES[0]!;
+    const drama = BUILTIN_TEMPLATES.find((tpl) => tpl.id === "ai-short-drama")!;
     const run = await engine.runWorkflow(drama, { dryRun: true });
     expect(run.status).toBe("completed");
 

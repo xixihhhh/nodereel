@@ -1,0 +1,107 @@
+{
+  "id": "local-delivery",
+  "name": "Local delivery",
+  "description": "Trim a two-second test clip and save master.mp4 and delivery.zip. Choose Media Input to use your own video.",
+  "schemaVersion": "1.0",
+  "version": "1",
+  "nodes": [
+    {
+      "id": "src",
+      "type": "input.media",
+      "params": {
+        "filePath": "sample://local-delivery"
+      },
+      "position": {
+        "x": 0,
+        "y": 120
+      }
+    },
+    {
+      "id": "trim",
+      "type": "video.trim",
+      "params": {
+        "startSec": 0,
+        "endSec": 1
+      },
+      "position": {
+        "x": 320,
+        "y": 0
+      }
+    },
+    {
+      "id": "probe",
+      "type": "video.probe",
+      "params": {},
+      "position": {
+        "x": 320,
+        "y": 330
+      }
+    },
+    {
+      "id": "save",
+      "type": "output.save_asset",
+      "params": {
+        "filename": "master.mp4"
+      },
+      "position": {
+        "x": 640,
+        "y": 0
+      }
+    },
+    {
+      "id": "zip",
+      "type": "output.zip_bundle",
+      "params": {
+        "bundleName": "delivery.zip"
+      },
+      "position": {
+        "x": 640,
+        "y": 330
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-1",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "trim",
+      "targetPort": "video"
+    },
+    {
+      "id": "edge-2",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "probe",
+      "targetPort": "media"
+    },
+    {
+      "id": "edge-3",
+      "source": "trim",
+      "sourcePort": "video",
+      "target": "save",
+      "targetPort": "asset"
+    },
+    {
+      "id": "edge-4",
+      "source": "trim",
+      "sourcePort": "video",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "edge-5",
+      "source": "probe",
+      "sourcePort": "info",
+      "target": "zip",
+      "targetPort": "manifest"
+    }
+  ],
+  "nameZh": "本地交付",
+  "descriptionZh": "截取两秒测试片的首秒，保存 master.mp4 和 delivery.zip。选择素材输入节点可换成自己的视频。",
+  "tags": [
+    "local",
+    "ffmpeg",
+    "delivery"
+  ]
+}

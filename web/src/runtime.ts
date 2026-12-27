@@ -50,7 +50,7 @@ export class StudioRuntime {
   public mode: StudioRuntimeMode = "browser";
   public health: RuntimeHealthInfo = {
     mode: "browser",
-    version: "0.2.0",
+    version: "0.3.0",
     ffmpegAvailable: false,
   };
   private browserEngine = new BrowserStudioEngine();
@@ -101,7 +101,7 @@ export class StudioRuntime {
     // Never probe remote hosts or when browser is offline (guarantees 0 console errors & 0 external requests)
     if ((!isLocalHost && !forceLocal) || navigator.onLine === false) {
       this.mode = "browser";
-      this.health = { mode: "browser", version: "0.2.0", ffmpegAvailable: false };
+      this.health = { mode: "browser", version: "0.3.0", ffmpegAvailable: false };
       return this.health;
     }
 
@@ -125,7 +125,7 @@ export class StudioRuntime {
           this.mode = "local";
           this.health = {
             mode: "local",
-            version: data.version ?? "0.2.0",
+            version: data.version ?? "0.3.0",
             ffmpegAvailable: Boolean(data.ffmpegAvailable),
             workspaceDir: data.workspaceDir,
           };
@@ -139,7 +139,7 @@ export class StudioRuntime {
     }
 
     this.mode = "browser";
-    this.health = { mode: "browser", version: "0.2.0", ffmpegAvailable: false };
+    this.health = { mode: "browser", version: "0.3.0", ffmpegAvailable: false };
     return this.health;
   }
 
@@ -312,12 +312,18 @@ export class StudioRuntime {
         };
       });
 
-      const runRes = await fetch(`./api/runs/${encodeURIComponent(runId)}`, { cache: "no-store" });
-      if (runRes.ok) {
+      // If SSE disconnects, re-read the same run. Never resubmit the graph.
+      for (let attempt = 0; attempt < 180; attempt++) {
+        const runRes = await fetch(`./api/runs/${encodeURIComponent(runId)}`, { cache: "no-store" });
+        if (runRes.status === 202 || (runRes.status === 404 && attempt < 3)) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(2000, 150 * (attempt + 1))));
+          continue;
+        }
+        if (!runRes.ok) break;
         const data = (await runRes.json()) as { run: RunRecord };
         return data.run;
       }
-      throw new Error("Could not fetch completed run record");
+      throw new Error(`Check run ${runId} in History before starting another run.`);
     }
 
     const run = await this.browserEngine.runWorkflow(workflow, {

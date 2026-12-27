@@ -48,7 +48,7 @@ export class NodeReelWorkspace {
     this.sqlite = new SqliteWorkspaceStore(this.workspaceDir);
     this.cas = new DiskCasStore(this.workspaceDir, this.sqlite);
     this.mediaExecutor = new NodeMediaExecutor(this.workspaceDir);
-    this.aiClient = new ByokAiClient();
+    this.aiClient = new ByokAiClient({}, this.sqlite);
     this.artifactWriter = new DiskArtifactWriter(this.workspaceDir);
   }
 
@@ -79,12 +79,10 @@ export class NodeReelWorkspace {
           }
         }
         if (loaded.length > 0) {
-          // Put ai-short-drama first to match default studio template order
-          return loaded.sort((a, b) => {
-            if (a.id === "ai-short-drama") return -1;
-            if (b.id === "ai-short-drama") return 1;
-            return a.id.localeCompare(b.id);
-          });
+          // Match the Studio picker even when the files are sorted alphabetically.
+          const order = new Map(BUILTIN_TEMPLATES.map((template, index) => [template.id, index]));
+          return loaded.sort((a, b) =>
+            (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size) || a.id.localeCompare(b.id));
         }
       }
     }

@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 describe("SQLite Workspace Store Persistence (sql.js)", () => {
-  it("creates all 6 SQLite tables and persists projects/workflows across close & reopen", async () => {
+  it("creates all 8 SQLite tables and persists projects/workflows across close & reopen", async () => {
     const dir = makeTempDir("sqlite");
     const store1 = new SqliteWorkspaceStore(dir);
     await store1.init();
@@ -35,8 +35,10 @@ describe("SQLite Workspace Store Persistence (sql.js)", () => {
     expect(tables).toEqual([
       "batch_runs",
       "cas_artifacts",
+      "image_orders",
       "node_runs",
       "projects",
+      "run_snapshots",
       "runs",
       "workflows",
     ]);

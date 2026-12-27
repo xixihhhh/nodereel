@@ -23,7 +23,7 @@ import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const MCP_SERVER_NAME = "nodereel";
-export const MCP_SERVER_VERSION = "0.2.0";
+export const MCP_SERVER_VERSION = "0.3.0";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -60,7 +60,7 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "list_templates",
     description:
-      "List all 5 built-in NodeReel production workflow templates (AI Short-Drama, E-Commerce Batch Ads, Podcast-to-Vertical-Reels, Multilingual Dub & Burn-In, A/B Thumbnail & Cover Factory).",
+      "List all 6 built-in NodeReel workflow templates (Local Delivery, AI Short-Drama, E-Commerce Batch Ads, Podcast-to-Vertical-Reels, Multilingual Dub & Burn-In, A/B Thumbnail & Cover Factory).",
     inputSchema: {
       type: "object",
       properties: {

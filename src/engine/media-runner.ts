@@ -83,6 +83,15 @@ export async function probeMediaFile(filePath: string, signal?: AbortSignal): Pr
   };
 }
 
+/** Reject truncated images that ffprobe can identify but cannot decode. */
+export async function decodeImageFrame(filePath: string, signal?: AbortSignal): Promise<void> {
+  await execFileAsync("ffmpeg", ["-nostdin", "-v", "error", "-xerror", "-i", resolve(filePath),
+    "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"], { signal, timeout: 15_000 }).catch(() => {
+    signal?.throwIfAborted();
+    throw new Error("The image could not be decoded.");
+  });
+}
+
 /** Generates a tiny valid MP4 video (with sine audio tone) via local FFmpeg — ideal for smoke tests. */
 export async function generateSampleMediaFile(
   outputPath: string,
@@ -259,6 +268,36 @@ function activeSegments(log: string, duration: number) {
   return segments;
 }
 
+/** Read FFmpeg's machine-readable output while it is still encoding. */
+async function encode(args: string[], cwd: string, req: MediaOperationRequest) {
+  const { signal, reportProgress, operation, params, inputs } = req;
+  const source = Object.values(inputs).flat().find((v) => v?.preview.durationSec);
+  const sourceSeconds = source?.preview.durationSec;
+  const start = Number(params.startSec ?? 0);
+  const expected = operation === "video.trim"
+    ? Math.min(sourceSeconds ?? Infinity, Number(params.endSec ?? 8)) - start
+    : ["video.speed", "video.concat", "audio.silence_cut"].includes(operation) ? undefined : sourceSeconds;
+  const task = execFileAsync("ffmpeg", args, { cwd, signal, timeout: 60_000, maxBuffer: 4 * 1024 * 1024 });
+  let pending = "";
+  let previous = 0;
+  task.child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+    pending += chunk;
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.startsWith("out_time_us=")) continue;
+      const seconds = Number(line.slice(12)) / 1e6;
+      if (!(seconds > previous)) continue;
+      previous = seconds;
+      // Reserve the last step for probing the actual output. If the operation
+      // changes length unpredictably, show elapsed media time only.
+      const progress = expected && expected > 0 ? 10 + Math.min(80, Math.round(seconds / expected * 80)) : 10;
+      reportProgress?.(progress, `Encoding · ${seconds.toFixed(2)}s`);
+    }
+  });
+  return task;
+}
+
 export class NodeMediaExecutor implements MediaExecutor {
   private availableCache: boolean | null = null;
   public readonly mediaDir: string;
@@ -271,6 +310,57 @@ export class NodeMediaExecutor implements MediaExecutor {
   async isAvailable(): Promise<boolean> {
     this.availableCache ??= await checkFfmpegAvailable();
     return this.availableCache;
+  }
+
+  /** Only the explicit built-in input may create a fixture. Missing user files
+   * must surface an error instead of silently changing the content. */
+  async resolveSource(filePath: string, signal?: AbortSignal): Promise<string> {
+    if (filePath !== "sample://local-delivery") return filePath;
+    const dir = join(this.mediaDir, "..", "..", "samples");
+    const sample = join(dir, "local-delivery-v1.mp4");
+    if (statSync(sample, { throwIfNoEntry: false })?.isFile()) return sample;
+    await mkdir(dir, { recursive: true });
+    const scratch = await mkdtemp(join(dir, ".sample-"));
+    try {
+      const temp = join(scratch, "sample.mp4");
+      await execFileAsync("ffmpeg", [
+        "-nostdin", "-hide_banner", "-v", "error", "-f", "lavfi", "-i",
+        "testsrc2=s=1280x720:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+        "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-af", "volume=0.12", "-shortest", temp,
+      ], { timeout: 30_000, signal }).catch(() => {
+        signal?.throwIfAborted();
+        throw new Error("Install ffmpeg with H.264 and AAC to create the sample clip.");
+      });
+      await rename(temp, sample);
+      return sample;
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  }
+
+  /** Bounded derivatives from decoded pixels and mono PCM. Missing codecs
+   * leave the preview empty; they never trigger synthetic replacements. */
+  async previewFile(path: string, kind: "image" | "video" | "audio", signal?: AbortSignal) {
+    const audio = kind === "audio";
+    const options = audio
+      ? ["-map", "0:a:0", "-t", "60", "-ac", "1", "-ar", "4000", "-f", "s16le"]
+      : ["-map", "0:v:0", "-frames:v", "1", "-vf", "scale=320:180:force_original_aspect_ratio=decrease",
+        "-threads", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe"];
+    const { stdout } = await execFileAsync("ffmpeg", [
+      "-nostdin", "-v", "error", "-i", resolve(path), ...options, "pipe:1",
+    ], { encoding: "buffer", signal, timeout: 12_000, maxBuffer: 1024 * 1024 });
+    if (!stdout.length) return {};
+    if (!audio) return { thumbnailDataUrl: `data:image/jpeg;base64,${stdout.toString("base64")}` };
+    const samples = Math.floor(stdout.length / 2);
+    const waveform = Array.from({ length: 32 }, (_, index) => {
+      const start = Math.floor(index * samples / 32);
+      const end = Math.floor((index + 1) * samples / 32);
+      let peak = 0;
+      for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(stdout.readInt16LE(i * 2)));
+      return peak / 32768;
+    });
+    return { waveform };
   }
 
   async inspectSource(filePath: string, signal?: AbortSignal): Promise<SourceInfo> {
@@ -304,11 +394,13 @@ export class NodeMediaExecutor implements MediaExecutor {
     const num = (key: string, fallback: number) => numParam(params, key, fallback);
     const str = (key: string, fallback: string) => strParam(params, key, fallback);
 
+    req.reportProgress?.(5, "Reading media");
     if (operation === "video.probe") {
       const key = ["media", "video", "audio", "image"].find((k) => items(inputs, k).length);
       const src = file(key ?? "media");
       const p = await probeMediaFile(src, signal);
       const { audio, video } = streamInfo(p);
+      req.reportProgress?.(90, "Streams checked");
       const { raw, ...summary } = p;
       return {
         executedRealFfmpeg: true, outputPath: src, mimeType: "application/json",
@@ -488,13 +580,14 @@ export class NodeMediaExecutor implements MediaExecutor {
       const logDetails = operation === "audio.normalize_lufs";
       const temp = join(dir, `render.${ext}`);
       const command = ["-nostdin", "-hide_banner", "-loglevel", logDetails ? "info" : "error", "-y",
+        "-progress", "pipe:1", "-nostats", "-stats_period", "0.2",
         "-filter_threads", "2", "-filter_complex_threads", "2", ...args, "-threads", "2", temp];
-      const { stderr } = await execFileAsync("ffmpeg", command, {
-        cwd: dir, signal, timeout: 60_000, maxBuffer: 4 * 1024 * 1024,
-      }).catch((err: Error & { stderr?: string }) => {
+      req.reportProgress?.(10, "Encoding");
+      const { stderr } = await encode(command, dir, req).catch((err: Error & { stderr?: string }) => {
         const detail = err.stderr?.trim().split("\n").slice(-4).join(" ").slice(0, 400);
         throw new Error(`FFmpeg could not render ${operation}. ${detail || "Check the input files and installed filters."}`);
       });
+      req.reportProgress?.(93, "Checking output");
       const probed = await probeMediaFile(temp, signal);
       const { audio, video } = streamInfo(probed);
       if (ext === "mp4" || ext === "png" ? !video : !audio) throw new Error("The output is missing its required media stream.");

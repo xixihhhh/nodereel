@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -22,10 +25,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js ${{ matrix.node }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -55,9 +60,9 @@ jobs:
         run: |
           SMOKE_WS=$(node -e "const fs=require('fs'),os=require('os'),path=require('path');const d=path.join(os.tmpdir(),'nodereel-ci-smoke');fs.rmSync(d,{recursive:true,force:true});fs.mkdirSync(d,{recursive:true});console.log(d.replace(/\\\\/g,'/'));")
           VER=$(node dist/cli/index.js --version)
-          test "$VER" = "0.2.0"
+          test "$VER" = "0.3.0"
           node dist/cli/index.js nodes --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<42) process.exit(1);"
-          node dist/cli/index.js templates --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<5) process.exit(1);"
+          node dist/cli/index.js templates --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<6 || d.templates[0]?.id!=='local-delivery') process.exit(1);"
           node dist/cli/index.js validate ai-short-drama
           node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheMisses<12) process.exit(1);"
           node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheHits<12) process.exit(1);"

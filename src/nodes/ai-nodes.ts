@@ -32,13 +32,15 @@ async function invokeByok(
   if (!ctx.aiClient.hasLiveCredentials(provider)) return null;
   const response = await ctx.aiClient.invoke({
     kind,
+    cacheKey: ctx.cacheKey,
+    onRemoteJob: ctx.onRemoteJob,
     signal: ctx.signal,
     model: strParam(ctx.params, "model", ""),
     prompt,
     systemPrompt,
     params: ctx.params,
   });
-  if (!response?.live) return null;
+  if (!response || (!response.live && kind !== "image_generate")) return null;
   if (kind === "chat" && !response.text?.trim()) throw new Error("The model returned no text.");
   if (kind === "structured_json" && (!response.json || typeof response.json !== "object" || Array.isArray(response.json))) {
     throw new Error("The model did not return a JSON object.");
@@ -55,7 +57,6 @@ const PROVIDER_PARAM = {
   options: [
     { value: "openai", labelEn: "OpenAI-Compatible", labelZh: "OpenAI 兼容接口" },
     { value: "ollama", labelEn: "Ollama (Local)", labelZh: "Ollama 本地模型" },
-    { value: "muxgate", labelEn: "MuxGate Router", labelZh: "MuxGate 多路网关" },
   ],
 };
 
@@ -67,8 +68,8 @@ export const AI_NODES: NodeDefinition[] = [
     category: "ai",
     labelEn: "LLM Prompt",
     labelZh: "大模型文本生成",
-    descriptionEn: "Run any OpenAI-compatible, Ollama, or MuxGate text generation prompt.",
-    descriptionZh: "调用 OpenAI 兼容 / Ollama / MuxGate 模型进行文案创作与改写。",
+    descriptionEn: "Generate text with an OpenAI-compatible chat endpoint or Ollama.",
+    descriptionZh: "通过 OpenAI 兼容的聊天接口或 Ollama 生成文案。",
     estimatedCostUsd: 0.012,
     requiresByok: true,
     inputs: [{ id: "prompt", labelEn: "Prompt", labelZh: "提示词", type: "text" }],
@@ -263,7 +264,7 @@ export const AI_NODES: NodeDefinition[] = [
   // 18. image.generate
   {
     type: "image.generate",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "ai",
     labelEn: "Image Generate",
     labelZh: "AI 文生图",
@@ -274,7 +275,10 @@ export const AI_NODES: NodeDefinition[] = [
     inputs: [{ id: "prompt", labelEn: "Visual Prompt", labelZh: "画面提示词", type: "text" }],
     outputs: [{ id: "image", labelEn: "Generated Image", labelZh: "生成图像", type: "image" }],
     params: [
-      PROVIDER_PARAM,
+      { ...PROVIDER_PARAM, options: [
+        { value: "openai", labelEn: "OpenAI-Compatible", labelZh: "OpenAI 兼容接口" },
+        { value: "muxgate", labelEn: "MuxGate", labelZh: "MuxGate 网关" },
+      ] },
       { key: "model", labelEn: "Model", labelZh: "模型名", type: "string", defaultValue: "gpt-image-1" },
       {
         key: "aspect",
@@ -295,26 +299,35 @@ export const AI_NODES: NodeDefinition[] = [
       const aspect = strParam(ctx.params, "aspect", "16:9") as "16:9" | "9:16" | "1:1";
       const seed = numParam(ctx.params, "seed", 42);
       const model = strParam(ctx.params, "model", "gpt-image-1");
-      const live = await invokeByok(ctx, "image_generate", prompt);
-      if (live) {
-        if (!live.imageBytes?.length || !ctx.artifactWriter || !ctx.mediaExecutor?.inspectSource) {
-          throw new Error("Image generation requires an inline PNG response and the local Studio runtime.");
+      if (!ctx.dryRun && (!ctx.artifactWriter || !ctx.mediaExecutor?.inspectSource)) {
+        throw new Error("Open Local Studio to save generated images.");
+      }
+      if (!ctx.dryRun) ctx.reportProgress(10, "Requesting image");
+      const image = await invokeByok(ctx, "image_generate", prompt);
+      if (image) {
+        if (!image.imageBytes?.length || !ctx.artifactWriter || !ctx.mediaExecutor?.inspectSource) {
+          throw new Error("The provider returned no image bytes.");
         }
-        const saved = await ctx.artifactWriter.saveAsset("image.png", live.imageBytes, "image/png", ctx.cacheKey, ctx.signal);
+        const gateway = ctx.params.provider === "muxgate" || image.gatewayMode !== undefined;
+        const verified = image.live && (!gateway || image.gatewayMode === "live");
+        const jpeg = image.imageBytes[0] === 0xff && image.imageBytes[1] === 0xd8 && image.imageBytes[2] === 0xff;
+        const mime = jpeg ? "image/jpeg" : "image/png";
+        ctx.reportProgress(75, "Checking image");
+        const saved = await ctx.artifactWriter.saveAsset(jpeg ? "image.jpg" : "image.png", image.imageBytes, mime,
+          verified ? ctx.cacheKey : `preview-${ctx.cacheKey}`, ctx.signal);
         const info = await ctx.mediaExecutor.inspectSource(saved.filePath, ctx.signal);
-        if (info.mimeType !== "image/png" || !info.width || !info.height) {
-          throw new Error("The provider did not deliver a readable PNG.");
-        }
+        if (info.mimeType !== mime || !info.width || !info.height) throw new Error("The image could not be decoded.");
         return {
-          verified: true,
-          costUsd: live.costUsd,
+          verified, executionMode: verified ? "real" : "simulated",
+          costUsd: verified ? image.costUsd : 0,
           outputs: {
             image: makeArtifact({
               type: "image", mimeType: info.mimeType, filePath: info.filePath, byteSize: info.byteSize,
-              data: { model, prompt, width: info.width, height: info.height, live: true },
+              data: { model, prompt, width: info.width, height: info.height, live: verified,
+                jobId: image.jobId, gatewayMode: image.gatewayMode },
               preview: {
                 kind: "image", summary: `${model} · ${info.width}×${info.height}`,
-                resolution: `${info.width}×${info.height}`, badge: "LIVE IMG",
+                resolution: `${info.width}×${info.height}`, badge: verified ? "LIVE IMG" : "PREVIEW",
               },
             }),
           },

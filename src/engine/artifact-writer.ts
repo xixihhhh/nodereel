@@ -5,7 +5,7 @@ import { mkdir, open, rename, rm, stat, type FileHandle } from "node:fs/promises
 import { basename, join, resolve } from "node:path";
 import type { ArtifactContent, ArtifactWriter } from "../types/graph.js";
 import { fingerprintFile } from "./file-hash.js";
-import { probeMediaFile } from "./media-runner.js";
+import { decodeImageFrame, probeMediaFile } from "./media-runner.js";
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -125,7 +125,7 @@ export class DiskArtifactWriter implements ArtifactWriter {
     this.outputsDir = join(resolve(workspaceDir), "outputs");
   }
 
-  private async publish(filename: string, scope: string | undefined, write: (file: FileHandle) => Promise<void>, signal?: AbortSignal, verifyPng = false) {
+  private async publish(filename: string, scope: string | undefined, write: (file: FileHandle) => Promise<void>, signal?: AbortSignal, imageMime?: string) {
     signal?.throwIfAborted();
     const folder = scope ? join(this.outputsDir, safeName(scope)) : this.outputsDir;
     await mkdir(folder, { recursive: true });
@@ -139,9 +139,11 @@ export class DiskArtifactWriter implements ArtifactWriter {
       } finally {
         await file.close();
       }
-      if (verifyPng) {
+      if (imageMime) {
         const probe = await probeMediaFile(temp, signal);
-        if (probe.codec !== "png" || !probe.width || !probe.height) throw new Error("The provider returned invalid PNG data.");
+        const codec = imageMime === "image/jpeg" ? "mjpeg" : "png";
+        if (probe.codec !== codec || !probe.width || !probe.height) throw new Error("The provider returned invalid image data.");
+        await decodeImageFrame(temp, signal);
       }
       const byteSize = (await stat(temp)).size;
       signal?.throwIfAborted();
@@ -159,7 +161,7 @@ export class DiskArtifactWriter implements ArtifactWriter {
     }
     return this.publish(filename, scope, async (file) => {
       await copyContent(file, 0, data, false, signal);
-    }, signal, data instanceof Uint8Array && mimeType === "image/png");
+    }, signal, data instanceof Uint8Array && ["image/jpeg", "image/png"].includes(mimeType) ? mimeType : undefined);
   }
 
   async createZipBundle(bundleName: string, entries: Array<{ name: string; content: ArtifactContent }>, scope?: string, signal?: AbortSignal) {

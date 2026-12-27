@@ -1491,3 +1491,20 @@ body,
     transition-duration: 0.01ms !important;
   }
 }
+
+.nr-node-progress { padding: 0 12px 10px; }
+.nr-node-progress progress { width: 100%; height: 5px; accent-color: #3b82f6; }
+.nr-demo-list { display: grid; gap: 6px; font-size: 12px; color: #fcd58e; }
+.nr-demo-step {
+  display: grid; gap: 3px; padding: 8px; border-radius: 5px; border: 1px solid #543a1e;
+  text-align: left; background: #271e15; color: #fedba3; font-size: 11.5px; line-height: 1.45;
+}
+button.nr-demo-step { cursor: pointer; }
+button.nr-demo-step:hover { border-color: #c08333; }
+.nr-delivery-links, .nr-delivery-intro { display: flex; flex-wrap: wrap; gap: 6px; color: #cbd5e1; font-size: 12px; }
+.nr-delivery-links:empty { display: none; }
+.nr-delivery-links a { overflow-wrap: anywhere; white-space: normal; height: auto; min-height: 30px; text-decoration: none; }
+.nr-snapshot-diff { display: grid; gap: 7px; max-height: 180px; overflow: auto; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; color: #cbd5e1; }
+.nr-snapshot-diff strong { color: #93c5fd; }
+.nr-snapshot-diff span { color: #facc89; }
+.nr-section-card summary { cursor: pointer; font-size: 11.5px; color: #94a3b8; }

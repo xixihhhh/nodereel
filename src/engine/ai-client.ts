@@ -4,8 +4,19 @@
  * Only invokes live HTTP endpoints when credentials exist and caller is NOT in dry-run mode.
  */
 
+import { createHash } from "node:crypto";
 import { sha256Hex } from "./hash.js";
 import type { AiClient, AiRequest, AiResponse } from "../types/graph.js";
+
+interface ImageDatum { url?: string; b64_json?: string; sha256?: string }
+interface ImageOrder { jobId: string; mode: string }
+interface ImageOrderStore {
+  getImageOrder(key: string): ImageOrder | null;
+  saveImageOrder(key: string, jobId: string, mode: string): void;
+}
+const MAX_IMAGE_BYTES = 32 << 20;
+const PNG_MAGIC = Buffer.from("89504e470d0a1a0a", "hex");
+const JPEG_MAGIC = Buffer.from("ffd8ff", "hex");
 
 export interface ByokAiClientConfig {
   openaiApiKey?: string;
@@ -23,7 +34,9 @@ function reportedCost(value: unknown): number {
 export class ByokAiClient implements AiClient {
   private readonly cfg: ByokAiClientConfig;
 
-  constructor(config: ByokAiClientConfig = {}) {
+  private readonly sessionOrders = new Map<string, ImageOrder>();
+
+  constructor(config: ByokAiClientConfig = {}, private readonly orders?: ImageOrderStore) {
     this.cfg = {
       openaiApiKey: config.openaiApiKey ?? process.env.NODEREEL_API_KEY ?? process.env.OPENAI_API_KEY,
       openaiBaseUrl:
@@ -50,7 +63,7 @@ export class ByokAiClient implements AiClient {
 
   cacheScope(provider: string): string {
     const endpoint = this.resolveEndpoint(provider);
-    return endpoint ? sha256Hex(`${provider}:${endpoint.baseUrl}`) : "offline";
+    return endpoint ? sha256Hex(JSON.stringify([provider, endpoint.baseUrl, endpoint.apiKey])) : "offline";
   }
 
   private resolveEndpoint(provider: string): { baseUrl: string; apiKey?: string } | null {
@@ -61,8 +74,9 @@ export class ByokAiClient implements AiClient {
     }
     if (provider === "muxgate") {
       if (!this.cfg.muxgateApiKey) return null;
+      const base = (this.cfg.muxgateBaseUrl ?? "http://127.0.0.1:8787/v1").replace(/\/+$/, "");
       return {
-        baseUrl: (this.cfg.muxgateBaseUrl ?? "http://127.0.0.1:8787/v1").replace(/\/+$/, ""),
+        baseUrl: base.endsWith("/v1") ? base : `${base}/v1`,
         apiKey: this.cfg.muxgateApiKey,
       };
     }
@@ -71,6 +85,134 @@ export class ByokAiClient implements AiClient {
       baseUrl: (this.cfg.openaiBaseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, ""),
       apiKey: this.cfg.openaiApiKey,
     };
+  }
+
+  /** Include the remote mode when looking up a real CAS entry. A gateway may
+   * restart in dry-run at the very same URL with the same credentials. */
+  async gatewayMode(signal?: AbortSignal): Promise<string> {
+    const endpoint = this.resolveEndpoint("muxgate");
+    if (!endpoint) return "offline";
+    signal?.throwIfAborted();
+    const controller = new AbortController();
+    const cancel = () => controller.abort(signal?.reason);
+    signal?.addEventListener("abort", cancel, { once: true });
+    const timer = setTimeout(cancel, this.cfg.timeoutMs ?? 45_000);
+    try {
+      const res = await fetch(`${endpoint.baseUrl}/capabilities`, {
+        headers: { Authorization: `Bearer ${endpoint.apiKey}` }, signal: controller.signal, redirect: "error",
+      });
+      if (res.status === 404 || res.status === 405) return "unknown";
+      if (!res.ok) throw new Error(`Cannot check the gateway mode (HTTP ${res.status}).`);
+      const caps = await res.json() as { mode?: string };
+      const header = res.headers.get("X-MuxGate-Mode");
+      if (header && caps.mode && header !== caps.mode) throw new Error("The gateway reported conflicting modes.");
+      return header || caps.mode || "unknown";
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", cancel);
+    }
+  }
+
+  private async generateImage(
+    req: AiRequest, provider: string, model: string, baseUrl: string, headers: Record<string, string>, signal: AbortSignal,
+  ): Promise<AiResponse> {
+    const gateway = provider === "muxgate";
+    const key = req.cacheKey ?? sha256Hex(JSON.stringify([this.cacheScope(provider), model, req.prompt, req.params]));
+    const existing = gateway ? this.orders?.getImageOrder(key) ?? this.sessionOrders.get(key) : undefined;
+    const remember = (jobId: string | undefined, mode: string) => {
+      if (!jobId) return;
+      if (!/^[A-Za-z0-9_-]{1,160}$/.test(jobId)) throw new Error("Invalid image job ID.");
+      req.onRemoteJob?.(jobId);
+      if (this.orders) this.orders.saveImageOrder(key, jobId, mode);
+      else this.sessionOrders.set(key, { jobId, mode });
+    };
+
+    // A failed local decode must only re-read the existing order, even after
+    // restart or cache pruning. Never follow arbitrary asset URLs with a key.
+    if (existing) {
+      req.onRemoteJob?.(existing.jobId);
+      const jobRes = await fetch(`${baseUrl}/media/jobs/${encodeURIComponent(existing.jobId)}`, { headers, signal, redirect: "error" });
+      if (!jobRes.ok) throw new Error(`Cannot retrieve image job ${existing.jobId}. Check this order before retrying.`);
+      const job = await jobRes.json() as { id: string; mode?: string; status: string; provider?: string; assets?: ImageDatum[] };
+      if (job.id !== existing.jobId || job.status !== "succeeded" || !job.assets?.[0]) {
+        throw new Error(`Image job ${existing.jobId} has no completed image yet. Check the original order.`);
+      }
+      const mode = jobRes.headers.get("X-MuxGate-Mode") ?? "unknown";
+      const imageBytes = await this.readImage(job.assets[0], baseUrl, headers, signal);
+      return {
+        live: existing.mode === "live" && mode === "live" && job.mode === "live" && job.provider !== "mock" && model !== "mock-image",
+        provider, model, imageBytes, jobId: existing.jobId, gatewayMode: mode, costUsd: 0,
+      };
+    }
+    if (gateway) headers["Idempotency-Key"] = `nodereel-${key}`;
+    const res = await fetch(`${baseUrl}/images/generations`, {
+      method: "POST", headers, signal, redirect: "error",
+      body: JSON.stringify({
+        model, prompt: req.prompt, size: "1024x1024",
+        ...(gateway && { response_format: "b64_json", seed: req.params.seed }),
+      }),
+    });
+    const mode = res.headers.get("X-MuxGate-Mode") ?? "unknown";
+    const headerId = res.headers.get("X-MuxGate-Job-Id") || undefined;
+    if (gateway) remember(headerId, mode);
+    if (!res.ok) throw new Error(`BYOK ${provider} image HTTP ${res.status}`);
+    const data = (await res.json()) as {
+      data?: ImageDatum[]; job_id?: string; provider?: string; mode?: string;
+      cost_usd?: number; usage?: { cost_usd?: number };
+    };
+    const jobId = headerId ?? data.job_id;
+    if (gateway && !headerId) remember(jobId, mode);
+    if (headerId && data.job_id && headerId !== data.job_id) throw new Error("The image job IDs do not match.");
+    if (gateway && !jobId) throw new Error("The gateway returned no job ID. Check the order before retrying.");
+    const item = data.data?.[0];
+    if (!item) throw new Error("The provider returned no image.");
+    const routed = gateway || res.headers.has("X-MuxGate-Mode");
+    const live = !routed || (mode === "live" && (!data.mode || data.mode === "live") &&
+      data.provider !== "mock" && res.headers.get("X-MuxGate-Provider") !== "mock" && model !== "mock-image");
+    const imageBytes = await this.readImage(item, gateway ? baseUrl : undefined, headers, signal);
+    return {
+      live, provider, model, jobId, gatewayMode: routed ? mode : undefined, imageBytes,
+      costUsd: live ? reportedCost(data.cost_usd ?? data.usage?.cost_usd) : 0,
+    };
+  }
+
+  private async readImage(item: ImageDatum, baseUrl: string | undefined, headers: Record<string, string>, signal: AbortSignal) {
+    let bytes: Buffer;
+    if (item.b64_json) {
+      const encoded = item.b64_json;
+      if (encoded.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(encoded)) throw new Error("Invalid inline image data.");
+      bytes = Buffer.from(encoded, "base64");
+    } else {
+      if (!baseUrl || !item.url) throw new Error("The provider did not return inline image data.");
+      const url = new URL(item.url, baseUrl);
+      if (url.origin !== new URL(baseUrl).origin || url.username || url.password || url.search || url.hash ||
+          !/^\/assets\/[A-Za-z0-9_-]+(?:\.(?:png|jpe?g))?$/i.test(url.pathname)) {
+        throw new Error("The image must come from the configured gateway vault.");
+      }
+      const res = await fetch(url, { headers, signal, redirect: "error" });
+      if (!res.ok || !res.body) throw new Error("The gateway image is unavailable. Check the original order.");
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > MAX_IMAGE_BYTES) {
+          await reader.cancel();
+          throw new Error("The image exceeds 32 MiB.");
+        }
+        chunks.push(value);
+      }
+      bytes = Buffer.concat(chunks);
+    }
+    if (bytes.length > MAX_IMAGE_BYTES || (!bytes.subarray(0, 8).equals(PNG_MAGIC) && !bytes.subarray(0, 3).equals(JPEG_MAGIC))) {
+      throw new Error("Expected a PNG or JPEG image.");
+    }
+    if (item.sha256 && createHash("sha256").update(bytes).digest("hex") !== item.sha256) {
+      throw new Error("Downloaded image does not match the gateway receipt.");
+    }
+    return bytes;
   }
 
   async invoke(req: AiRequest): Promise<AiResponse | null> {
@@ -142,33 +284,7 @@ export class ByokAiClient implements AiClient {
       }
 
       if (req.kind === "image_generate") {
-        const res = await fetch(`${endpoint.baseUrl}/images/generations`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            model,
-            prompt: req.prompt,
-            size: "1024x1024",
-          }),
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          throw new Error(`BYOK ${provider} image HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as {
-          data?: Array<{ url?: string; b64_json?: string }>;
-          cost_usd?: number;
-          usage?: { cost_usd?: number };
-        };
-        const encoded = data.data?.[0]?.b64_json;
-        return {
-          live: true,
-          provider,
-          model,
-          mediaUrl: data.data?.[0]?.url,
-          imageBytes: encoded ? Buffer.from(encoded, "base64") : undefined,
-          costUsd: reportedCost(data.cost_usd ?? data.usage?.cost_usd),
-        };
+        return await this.generateImage(req, provider, model, endpoint.baseUrl, headers, controller.signal);
       }
 
       return null;

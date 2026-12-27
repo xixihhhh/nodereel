@@ -88,8 +88,8 @@ export class DiskCasStore implements CasStore {
     const dbEntry = this.sqlite.getCasArtifact(hash);
     if (!dbEntry) return null;
     // SQLite is authoritative. A stale or partially written mirror cannot replace its receipt.
-    if (dbEntry.executionMode === "real" &&
-        (!dbEntry.verified || !await verifyStoredFiles(Object.values(dbEntry.outputs), fingerprintFile))) {
+    if ((dbEntry.executionMode === "real" && !dbEntry.verified) ||
+        !await verifyStoredFiles(Object.values(dbEntry.outputs), fingerprintFile)) {
       return null;
     }
     return dbEntry;

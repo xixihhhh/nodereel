@@ -8,6 +8,7 @@
 import type {
   AiClient,
   ArtifactValue,
+  ArtifactPreview,
   ArtifactWriter,
   BatchMatrixJobResult,
   BatchMatrixRecord,
@@ -25,6 +26,7 @@ import { type CasStore, MemoryCasStore, estimateOutputsByteSize } from "./cas-me
 import { collectDownstream, expandSubgraphs, validateWorkflow } from "./dag.js";
 import { canonicalStringify, computeCasKey, sha256Hex, verifyStoredFiles } from "./hash.js";
 import { interpolateTemplate, parseCsvRows } from "../nodes/helpers.js";
+import { captureSnapshot } from "./snapshots.js";
 import { NODE_REGISTRY } from "../nodes/registry.js";
 
 export interface ExecuteWorkflowOptions {
@@ -188,6 +190,15 @@ export async function executeWorkflow(
 
   // Expand inline/referenced subgraphs before compiling DAG
   const workflow = expandSubgraphs(rawWorkflow, options.subgraphs ?? {});
+  const snapshot = captureSnapshot({
+    workflow: rawWorkflow, dryRun, fromNodeId: options.fromNodeId,
+    batchRow: options.batchRow, batchVariant: options.batchVariant, subgraphs: options.subgraphs,
+    parameters: Object.fromEntries(workflow.nodes.map((node) => {
+      const def = registry.get(node.type);
+      return [node.id, def ? normalizeNodeParams(node, def, options.batchRow, options.batchVariant) : node.params];
+    })),
+    nodeVersions: Object.fromEntries(workflow.nodes.map((n) => [n.id, registry.get(n.type)?.version ?? "unknown"])),
+  });
   const validation = validateWorkflow(workflow, registry);
   if (!validation.valid) {
     const errText = validation.issues
@@ -195,6 +206,7 @@ export async function executeWorkflow(
       .map((i) => i.message)
       .join("; ");
     const failedRun: RunRecord = {
+      snapshot,
       id: runId,
       workflowId: workflow.id,
       workflowName: workflow.name,
@@ -230,6 +242,7 @@ export async function executeWorkflow(
     return failedRun;
   }
 
+  const previews = new Map<string, Pick<ArtifactPreview, "thumbnailDataUrl" | "waveform">>();
   const nodeMap = new Map(workflow.nodes.map((n) => [n.id, n]));
   const incomingEdgesByNode = new Map<string, WorkflowEdge[]>();
   for (const edge of workflow.edges) {
@@ -363,20 +376,31 @@ export async function executeWorkflow(
       }
 
       const provider = String(normalizedParams.provider ?? "openai");
-      const providerScope = def.requiresByok && !dryRun ? backendScope(options.aiClient, provider) : undefined;
+      let providerScope = def.requiresByok && !dryRun ? backendScope(options.aiClient, provider) : undefined;
       const simulatedInput = Object.values(inputLists).flat().some((input) => input.verified === false);
       const preview = dryRun || simulatedInput || def.capability === "demo" || providerScope === "offline";
       const plannedMode = preview ? "simulated" : "real";
       let sourceSha256: string | undefined;
       let inputError: Error | undefined;
       const nodeStartMs = Date.now();
+      if (!preview && node.type === "image.generate" && provider === "muxgate" && options.aiClient?.gatewayMode) {
+        try {
+          providerScope += ":" + await options.aiClient.gatewayMode(options.signal);
+        } catch (error) {
+          inputError = error instanceof Error ? error : new Error("Cannot check the image gateway.");
+        }
+      }
       if (!dryRun) {
         const missing = def.inputs.find((p) => p.required && !inputs[p.id]);
         if (missing) inputError = new Error(`Missing required input: ${missing.id}`);
         if (node.type === "input.media") {
           try {
             if (!fingerprint) throw new Error("Local file access is required. Start NodeReel Studio locally.");
-            const source = String(normalizedParams.filePath ?? "");
+            let source = String(normalizedParams.filePath ?? "");
+            if (options.mediaExecutor?.resolveSource) {
+              source = await options.mediaExecutor.resolveSource(source, options.signal);
+              normalizedParams.filePath = source;
+            }
             if (!source) throw new Error("Choose a local media file.");
             sourceSha256 = (await fingerprint(source)).sha256;
           } catch (err) {
@@ -438,6 +462,7 @@ export async function executeWorkflow(
               verified,
               costSavedUsd: saved,
               attempts: 0,
+              remoteJobId: (cached.outputs.image?.data as { jobId?: string } | undefined)?.jobId,
               outputs: cached.outputs,
               preview: firstPreview,
             });
@@ -467,6 +492,7 @@ export async function executeWorkflow(
         const timeoutMs = node.timeoutMs ?? options.defaultTimeoutMs ?? 60_000;
         let attempts = 0;
         let lastError: Error | null = null;
+        let remoteJobId: string | undefined;
 
         while (attempts <= maxRetries) {
           attempts += 1;
@@ -504,6 +530,7 @@ export async function executeWorkflow(
                 batchVariant: options.batchVariant,
                 mediaExecutor: options.mediaExecutor,
                 aiClient: options.aiClient,
+                onRemoteJob: (id) => { remoteJobId = id; },
                 artifactWriter: options.artifactWriter,
                 subgraphs: options.subgraphs,
                 executeSubgraph: async (subWorkflow, injectedInputs) => {
@@ -547,14 +574,26 @@ export async function executeWorkflow(
             const files = new Map<string, { sha256: string; byteSize: number }>();
             for (const [portId, val] of Object.entries(execResult.outputs)) {
               let file;
-              if (verified && val.filePath) {
+              if (val.filePath && (verified || remoteJobId)) {
                 if (!fingerprint) throw new Error("Cannot verify the output file in this runtime.");
                 file = files.get(val.filePath) ?? await fingerprint(val.filePath);
                 files.set(val.filePath, file);
                 if (sourceSha256 && sourceSha256 !== file.sha256) throw new Error("The media source changed during import.");
               }
+              let artifactPreview = val.preview;
+              const kind = node.type === "output.save_asset"
+                ? (val.data as { sourceType?: string }).sourceType : val.type;
+              if (file && val.filePath && options.mediaExecutor?.previewFile &&
+                  (kind === "audio" || kind === "video" || kind === "image")) {
+                const key = `${kind}:${file.sha256}`;
+                const decoded = previews.get(key) ?? await options.mediaExecutor.previewFile(val.filePath, kind, options.signal)
+                  .catch(() => { options.signal?.throwIfAborted(); return {}; });
+                previews.set(key, decoded);
+                artifactPreview = { ...val.preview, kind, ...decoded, svgDataUrl: undefined };
+              }
               stampedOutputs[portId] = {
                 ...val,
+                preview: artifactPreview,
                 executionMode,
                 verified,
                 fileSha256: file?.sha256,
@@ -602,6 +641,7 @@ export async function executeWorkflow(
               costUsd: nodeCost,
               costSavedUsd: 0,
               attempts,
+              remoteJobId,
               outputs: stampedOutputs,
               preview: primaryArtifact?.preview,
             });
@@ -665,6 +705,7 @@ export async function executeWorkflow(
             costUsd: 0,
             costSavedUsd: 0,
             attempts,
+            remoteJobId,
             error: lastError.message,
           });
         }
@@ -680,6 +721,7 @@ export async function executeWorkflow(
   const durationMs = finishedMs - startedMs;
 
   const record: RunRecord = {
+    snapshot,
     id: runId,
     workflowId: workflow.id,
     workflowName: workflow.name,
@@ -758,7 +800,12 @@ export async function runBatchMatrix(
   }
 
   const registry = options.registry ?? NODE_REGISTRY;
+  const hasGatewayImage = !dryRun && options.aiClient?.hasLiveCredentials("muxgate") &&
+    workflow.nodes.some(n => n.type === "image.generate" && !n.disabled &&
+      variants.some(v => (v.overrides.provider ?? n.params.provider) === "muxgate"));
+  const gatewayMode = hasGatewayImage ? await options.aiClient?.gatewayMode?.(options.signal) : undefined;
   const revision = sha256Hex(canonicalStringify({
+    gatewayMode,
     id: workflow.id, version: workflow.version, schema: workflow.schemaVersion,
     nodes: workflow.nodes.map(({ id, type, params, disabled }) => ({
       id, type, params, disabled, version: registry.get(type)?.version,

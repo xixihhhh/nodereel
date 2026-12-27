@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe("Local Studio HTTP + SSE Server", () => {
-  it("serves health, 42 nodes, 5 templates, workflow CRUD, SSE live run stream, batch, artifacts & cache prune", async () => {
+  it("serves health, 42 nodes, 6 templates, workflow CRUD, SSE live run stream, batch, artifacts & cache prune", async () => {
     const dir = makeTempDir("server");
     const staticDir = join(dir, "docs");
     const srv = await createStudioServer({
@@ -41,10 +41,10 @@ describe("Local Studio HTTP + SSE Server", () => {
       // 1. Health
       const health = await (await fetch(`${srv.url}/api/health`)).json() as Record<string, unknown>;
       expect(health.ok).toBe(true);
-      expect(health.version).toBe("0.2.0");
+      expect(health.version).toBe("0.3.0");
       expect(health.mode).toBe("local");
       expect(Number(health.nodeCount)).toBeGreaterThanOrEqual(42);
-      expect(health.templateCount).toBe(5);
+      expect(health.templateCount).toBe(6);
 
       // 2. Nodes & Templates
       const nodesRes = await (await fetch(`${srv.url}/api/nodes`)).json() as { nodes: unknown[]; categories: unknown[] };
@@ -52,7 +52,7 @@ describe("Local Studio HTTP + SSE Server", () => {
       expect(nodesRes.categories).toHaveLength(7);
 
       const tplRes = await (await fetch(`${srv.url}/api/templates`)).json() as { templates: unknown[] };
-      expect(tplRes.templates).toHaveLength(5);
+      expect(tplRes.templates).toHaveLength(6);
 
       // 3. Workflow CRUD
       const createRes = await fetch(`${srv.url}/api/workflows`, {
@@ -157,7 +157,7 @@ describe("Symlink-Safe CLI Execution", () => {
     symlinkSync(CLI_DIST, symlinkBin);
 
     const ver = await execFileAsync(process.execPath, [symlinkBin, "--version"]);
-    expect(ver.stdout.trim()).toBe("0.2.0");
+    expect(ver.stdout.trim()).toBe("0.3.0");
 
     const help = await execFileAsync(process.execPath, [symlinkBin, "--help"]);
     expect(help.stdout).toContain("nodereel studio");
@@ -167,7 +167,7 @@ describe("Symlink-Safe CLI Execution", () => {
     expect(JSON.parse(nodes.stdout).count).toBeGreaterThanOrEqual(42);
 
     const tpls = await execFileAsync(process.execPath, [symlinkBin, "templates", "--json"]);
-    expect(JSON.parse(tpls.stdout).count).toBe(5);
+    expect(JSON.parse(tpls.stdout).count).toBe(6);
 
     const val = await execFileAsync(process.execPath, [symlinkBin, "validate", "ai-short-drama", "--json"]);
     expect(JSON.parse(val.stdout).valid).toBe(true);
@@ -289,7 +289,7 @@ describe("10-Tool Stdio MCP JSON-RPC 2.0 Server", () => {
       const init = await rpc("initialize", { protocolVersion: "2024-11-05" });
       expect((init.result as Record<string, unknown>).serverInfo).toEqual({
         name: "nodereel",
-        version: "0.2.0",
+        version: "0.3.0",
       });
 
       const list = await rpc("tools/list");
@@ -307,7 +307,7 @@ describe("10-Tool Stdio MCP JSON-RPC 2.0 Server", () => {
       // 1. list_nodes
       expect(JSON.parse(await callTool("list_nodes")).count).toBeGreaterThanOrEqual(42);
       // 2. list_templates
-      expect(JSON.parse(await callTool("list_templates")).count).toBe(5);
+      expect(JSON.parse(await callTool("list_templates")).count).toBe(6);
       // 3. validate_workflow
       expect(JSON.parse(await callTool("validate_workflow", { templateId: "ai-short-drama" })).valid).toBe(true);
       // 4. run_workflow

@@ -23,7 +23,7 @@ import { startMcpStdioServer } from "../mcp/server.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 import { startStudioServer } from "../server/index.js";
 
-export const CLI_VERSION = "0.2.0";
+export const CLI_VERSION = "0.3.0";
 
 const HELP_TEXT = `NodeReel v${CLI_VERSION} — Local-First Multimodal Node Workflow OS
 
@@ -34,7 +34,7 @@ Usage:
   nodereel nodes [--category <cat>] [--json]  List 42 nodes and execution capabilities
   nodereel cache stats [--json]               Inspect SHA-256 CAS cache analytics & $ saved
   nodereel cache prune [--all|--max-age-days N|--max-bytes N]
-  nodereel templates [--export <id> <out>]    List or export 5 example workflows
+  nodereel templates [--export <id> <out>]    List or export 6 example workflows
   nodereel mcp [--workspace .nodereel]        Start 10-tool stdio MCP JSON-RPC 2.0 server
   nodereel --version                          Print version (${CLI_VERSION})
   nodereel --help                             Show this help message

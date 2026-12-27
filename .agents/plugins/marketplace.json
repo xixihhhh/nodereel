@@ -1,0 +1,39 @@
+{
+  "name": "nodereel",
+  "interface": {
+    "displayName": "NodeReel"
+  },
+  "owner": {
+    "name": "xixihhhh",
+    "url": "https://github.com/xixihhhh"
+  },
+  "plugins": [
+    {
+      "name": "nodereel",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Media",
+      "description": "Run and inspect local media workflows with FFmpeg, run snapshots and reusable artifacts.",
+      "version": "0.3.0",
+      "skills": [
+        "./skills/nodereel"
+      ],
+      "mcpServers": {
+        "nodereel": {
+          "command": "nodereel",
+          "args": [
+            "mcp",
+            "--workspace",
+            ".nodereel-mcp"
+          ]
+        }
+      }
+    }
+  ]
+}

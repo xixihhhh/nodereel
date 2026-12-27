@@ -10,6 +10,8 @@
  *   4. node_runs
  *   5. cas_artifacts
  *   6. batch_runs
+ *   7. run_snapshots
+ *   8. image_orders
  */
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -22,8 +24,11 @@ import type {
   CasArtifactEntry,
   NodeRunRecord,
   RunRecord,
+  RunSnapshot,
   WorkflowDocument,
 } from "../types/graph.js";
+
+import { compareWorkflow } from "../engine/snapshots.js";
 
 const require = createRequire(import.meta.url);
 
@@ -65,6 +70,18 @@ CREATE TABLE IF NOT EXISTS workflows (
   graph_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS image_orders (
+  cache_key TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS run_snapshots (
+  run_id TEXT PRIMARY KEY,
+  snapshot_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS runs (
@@ -221,6 +238,7 @@ export class SqliteWorkspaceStore {
         this.db.run("ALTER TABLE node_runs ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'simulated'");
         this.db.run("ALTER TABLE node_runs ADD COLUMN verified INTEGER NOT NULL DEFAULT 0");
       }
+      if (!columns.includes("remote_job_id")) this.db.run("ALTER TABLE node_runs ADD COLUMN remote_job_id TEXT");
       // Ensure default project exists
       const now = new Date().toISOString();
       this.db.run(
@@ -388,10 +406,46 @@ export class SqliteWorkspaceStore {
     return true;
   }
 
+  // Persist a remote acknowledgement before parsing or decoding the image.
+  // The order ledger must survive a cache prune or a failed local write.
+  saveImageOrder(key: string, jobId: string, mode: string): void {
+    this.ensureInit();
+    this.db.run("INSERT OR IGNORE INTO image_orders (cache_key,job_id,mode,created_at) VALUES (?,?,?,?)",
+      [key, jobId, mode, new Date().toISOString()]);
+    if (this.getImageOrder(key)?.jobId !== jobId) throw new Error("Conflicting gateway image orders. Check the original job.");
+    this.persist();
+  }
+
+  getImageOrder(key: string): { jobId: string; mode: string } | null {
+    return this.queryOne<{ jobId: string; mode: string }>("SELECT job_id AS jobId, mode FROM image_orders WHERE cache_key=?", [key]);
+  }
+
   // ---- Runs & Node Runs ----
+
+  getRunSnapshot(runId: string): RunSnapshot | null {
+    const row = this.queryOne<{ snapshot_json: string }>(
+      "SELECT snapshot_json FROM run_snapshots WHERE run_id = ?", [runId]);
+    return row ? JSON.parse(row.snapshot_json) as RunSnapshot : null;
+  }
+
+  compareRun(runId: string, workflow: WorkflowDocument) {
+    const snapshot = this.getRunSnapshot(runId);
+    return snapshot ? compareWorkflow(snapshot, workflow) : null;
+  }
+
+  /** Return a detached draft. Restoring must not overwrite the current workflow. */
+  restoreRun(runId: string): WorkflowDocument | null {
+    return this.getRunSnapshot(runId)?.workflow ?? null;
+  }
 
   saveRun(run: RunRecord): void {
     this.ensureInit();
+    if (run.snapshot) {
+      const encoded = JSON.stringify(run.snapshot);
+      const existing = this.getRunSnapshot(run.id);
+      if (existing && JSON.stringify(existing) !== encoded) throw new Error("This run already has a different snapshot.");
+      this.db.run("INSERT OR IGNORE INTO run_snapshots (run_id, snapshot_json) VALUES (?, ?)", [run.id, encoded]);
+    }
     this.db.run(
       `INSERT OR REPLACE INTO runs
         (id, workflow_id, workflow_name, status, mode, dry_run, from_node_id, started_at, finished_at,
@@ -424,8 +478,8 @@ export class SqliteWorkspaceStore {
         `INSERT INTO node_runs
           (id, run_id, node_id, node_type, node_label, status, cache_hit, cache_key, started_at,
            finished_at, duration_ms, cost_usd, cost_saved_usd, attempts, output_json, preview_json, error,
-           execution_mode, verified)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           execution_mode, verified, remote_job_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           nr.id,
           run.id,
@@ -446,6 +500,7 @@ export class SqliteWorkspaceStore {
           nr.error ?? null,
           nr.executionMode,
           nr.verified ? 1 : 0,
+          nr.remoteJobId ?? null,
         ]
       );
     }
@@ -486,6 +541,7 @@ export class SqliteWorkspaceStore {
       id: String(nr.id),
       runId: String(nr.run_id),
       nodeId: String(nr.node_id),
+      remoteJobId: nr.remote_job_id ? String(nr.remote_job_id) : undefined,
       nodeType: String(nr.node_type),
       nodeLabel: String(nr.node_label ?? ""),
       status: String(nr.status) as NodeRunRecord["status"],
@@ -506,6 +562,7 @@ export class SqliteWorkspaceStore {
 
     return {
       id: String(row.id),
+      snapshot: this.getRunSnapshot(String(row.id)) ?? undefined,
       workflowId: String(row.workflow_id),
       workflowName: String(row.workflow_name),
       status: String(row.status) as RunRecord["status"],

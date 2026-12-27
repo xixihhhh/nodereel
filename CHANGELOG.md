@@ -4,6 +4,14 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-27
+
+- Start with the five-step local delivery graph, import your own video, and download verified MP4 and ZIP outputs. Demo steps in the other templates include replacement instructions.
+- Show FFmpeg progress, thumbnails from actual frames and decoded audio peaks. Recover the same run after a lost event stream.
+- Preserve workflow and parameter snapshots in SQLite. Compare a historical run with the canvas and restore an editable copy without execution.
+- Persist MuxGate image job IDs before decoding, recover existing orders, isolate preview modes and validate image bytes.
+- Add MCP metadata, plugin catalogs and community templates. Pin Actions by commit and keep framework upgrades coordinated.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

@@ -11,7 +11,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![安全审计](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.2.0)
+[![Release v0.3.0](https://img.shields.io/badge/release-v0.3.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.3.0)
 [![MIT 协议](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -21,6 +21,12 @@
 </div>
 
 ---
+
+## 先导出一份 MP4 和 ZIP
+
+安装 FFmpeg 和 ffprobe 后运行 `nodereel run local-delivery --json`，或在本地工作台默认的「本地交付」模板点击「运行工作流」。首次运行创建两秒测试片，截取第一秒，导出 `master.mp4` 和 `delivery.zip`。再次运行应有 5/5 个节点命中缓存。「更换视频」会把 512 MiB 以内的 MP4、MOV 或 WebM 复制到本地工作区。大文件可直接填写路径。自己指定的文件缺失时会报错。
+
+本地运行可查看 FFmpeg 进度、解码帧和音频前一分钟的波形。在运行历史选择一条记录，比较当时与当前画布的差异，再恢复到画布。恢复操作支持撤销，不会自动执行。快照包括节点版本、实际参数和批次输入，源素材需自行保留。不要将密钥写进工作流。
 
 ## 如何确认交付
 
@@ -89,22 +95,22 @@ brew install xixihhhh/tap/nodereel
 nodereel studio --port 4180
 ```
 
-### 免全局安装直接运行 v0.2.0 官方 Release 包（Node.js >= 20）
+### 免全局安装直接运行 v0.3.0 官方 Release 包（Node.js >= 20）
 
 ```bash
 # 启动本地工作台
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel studio --port 4180
 
 # 校验并运行内置模板或自定义 .nodereel.json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ai-short-drama --dry-run
 
 # 再次运行查看预览缓存命中
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel cache stats
 
 # 执行 CSV 批量矩阵裂变
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### 导出真实MP4和ZIP
@@ -133,11 +139,11 @@ nodereel run examples/local-delivery.nodereel.json --json
 | **仅供离线演示的生态节点** | 2 | 金色 | `ecosystem.thumblab_audit`, `ecosystem.hotclip_score` |
 | **产物导出** | 2 | 银白 `#CBD5E1` | `output.save_asset`, `output.zip_bundle` |
 
-使用`OPENAI_API_KEY`和可选的`OPENAI_BASE_URL`，或设置`OLLAMA_HOST`。网关通过`MUXGATE_API_KEY`和`MUXGATE_BASE_URL`配置，具体模型和端点要与服务匹配。文本接口需要兼容Chat Completions，图像接口需要返回内联PNG的`b64_json`。无凭据时会生成未验证的预览。演示节点不调用对应产品，ThumbLab不返回图片分数，HotClip仅展示文本启发式示例。
+使用`OPENAI_API_KEY`和可选的`OPENAI_BASE_URL`，或设置`OLLAMA_HOST`。网关通过`MUXGATE_API_KEY`和`MUXGATE_BASE_URL`配置，具体模型和端点要与服务匹配。文本接口需要兼容Chat Completions，MuxGate 生图会请求 `b64_json`，在解码前保存任务号并核对 PNG 或 JPEG。清缓存后重试仍按原任务取图。要另下一单，请更换种子。`X-MuxGate-Mode` 缺失、非 live 或 mock 输出均为未验证预览。无凭据时会生成未验证的预览。演示节点不调用对应产品，ThumbLab不返回图片分数，HotClip仅展示文本启发式示例。
 
-### 五套示例工作流
+### 六套示例工作流
 
-`ai-short-drama`、`ecommerce-batch-ads`、`podcast-to-vertical-reels`、`multilingual-dub-burnin`和`ab-thumbnail-cover-factory`都包含演示步骤。先用`--dry-run`查看流程。真实交付时请用本机素材或已验证结果替换演示输入。缺文件、缺工具、输入未验证会阻止正式渲染或导出。
+`local-delivery` 不需要模型密钥。`ai-short-drama`、`ecommerce-batch-ads`、`podcast-to-vertical-reels`、`multilingual-dub-burnin`和`ab-thumbnail-cover-factory`都包含演示步骤。先用`--dry-run`查看流程。真实交付时请用本机素材或已验证结果替换演示输入。缺文件、缺工具、输入未验证会阻止正式渲染或导出。
 
 ---
 
@@ -153,7 +159,7 @@ nodereel run examples/local-delivery.nodereel.json --json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz",
         "nodereel",
         "mcp"
       ]

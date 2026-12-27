@@ -148,7 +148,9 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
 
       if (!ctx.dryRun) {
         if (!ctx.mediaExecutor?.inspectSource) throw new Error("Local media import requires ffprobe.");
+        ctx.reportProgress(15, "Reading media");
         const info = await ctx.mediaExecutor.inspectSource(filePath, ctx.signal);
+        ctx.reportProgress(80, "Streams checked");
         const dimensions = info.width && info.height ? `${info.width}×${info.height}` : undefined;
         const summary = [filePath, dimensions, info.durationSec && `${info.durationSec}s`, info.codec].filter(Boolean).join(" · ");
         const source = makeArtifact({
@@ -856,7 +858,9 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
         if (mediaExtension && (!asset.filePath || mediaExtension.toLowerCase().replace("jpeg", "jpg") !== ext?.replace("jpeg", "jpg"))) {
           throw new Error(`Cannot save this asset as .${mediaExtension}. Choose its original format or convert it first.`);
         }
+        ctx.reportProgress(15, "Writing file");
         const written = await ctx.artifactWriter.saveAsset(filename, content, mimeType, ctx.cacheKey, ctx.signal);
+        ctx.reportProgress(90, "File saved");
         filePath = written.filePath;
         byteSize = written.byteSize;
       }
@@ -918,7 +922,9 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
       let byteSize = allAssets.reduce((sum, a) => sum + a.byteSize, 0);
       if (!ctx.dryRun) {
         if (!ctx.artifactWriter || entries.length === 0) throw new Error("A local writer and at least one asset are required.");
+        ctx.reportProgress(10, "Packing files");
         const created = await ctx.artifactWriter.createZipBundle(bundleName, entries, ctx.cacheKey, ctx.signal);
+        ctx.reportProgress(90, "Archive saved");
         filePath = created.filePath;
         byteSize = created.byteSize;
       }

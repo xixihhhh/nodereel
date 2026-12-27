@@ -1,0 +1,30 @@
+name: Report a bug
+description: Share a minimal example that reproduces the problem in NodeReel.
+title: "[Bug] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: NodeReel version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Environment
+      description: OS, installation method and Studio or CLI. Node type, execution mode, cache hits and FFmpeg version.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic media. Remove API keys, personal information and private paths.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+    validations:
+      required: true

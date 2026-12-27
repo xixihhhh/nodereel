@@ -40,6 +40,7 @@ async function maybeRunRealFfmpeg(
   }
   const result = await ctx.mediaExecutor.execute({
     operation,
+    reportProgress: ctx.reportProgress,
     signal: ctx.signal,
     inputs: { ...ctx.inputs, ...ctx.inputLists },
     params: ctx.params,

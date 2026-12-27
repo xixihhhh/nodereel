@@ -80,7 +80,7 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [health, setHealth] = useState<RuntimeHealthInfo>({
     mode: "browser",
-    version: "0.3.0",
+    version: "0.4.0",
     ffmpegAvailable: false,
   });
   const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({
@@ -666,6 +666,7 @@ export const App: React.FC = () => {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       const meta = e.metaKey || e.ctrlKey;
       const target = e.target as HTMLElement | null;
       const inInput = Boolean(

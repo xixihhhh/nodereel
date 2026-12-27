@@ -60,10 +60,15 @@ jobs:
           npx -y --package "./$TARBALL" nodereel run local-delivery --workspace "$RUNNER_TEMP/nr-smoke" --json | jq -e '.verified and .cacheMisses == 5'
           npx -y --package "./$TARBALL" nodereel run local-delivery --workspace "$RUNNER_TEMP/nr-smoke" --json | jq -e '.verified and .cacheHits == 5'
 
+          npx -y --package "./$TARBALL" nodereel pack validate examples/sample-node-pack --json | jq -e '.valid and .checkedFixtures == 2'
+          for graph in podcast-chapter-cut social-multi-aspect-pack comfyui-workflow-bridge; do
+            npx -y --package "./$TARBALL" nodereel run "$graph" --workspace "$RUNNER_TEMP/nr-smoke" --json | jq -e '.verified and .status == "completed" and .costUsd == 0'
+          done
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${GITHUB_REF_NAME}" "${TARBALL}" SHA256SUMS.txt \
             --title "NodeReel ${GITHUB_REF_NAME}" \
-            --notes "Run local-delivery with FFmpeg and ffprobe to create a sample MP4 and ZIP. The Studio includes decoded media previews, live progress, workflow history and recovery of MuxGate image jobs. Browser previews, dry-run and mock output remain unverified. Check SHA256SUMS.txt before installing the tarball."
+            --notes "Run local-delivery, podcast-chapter-cut, social-multi-aspect-pack or comfyui-workflow-bridge with FFmpeg and ffprobe. The ComfyUI ZIP includes the workflow, a contact sheet and a checklist. Queue only trusted graphs on your local service. Returned PNGs remain unverified. Compare two saved runs in Studio or check a declarative pack with nodereel pack validate. Check SHA256SUMS.txt before installing the tarball."

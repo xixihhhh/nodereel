@@ -139,8 +139,8 @@ describe("NodeReel Offline BrowserStudioEngine Parity & CAS Cache", () => {
     expect(batch2.costSavedUsd).toBe(0);
   });
 
-  it("exposes all 42 typed nodes in the browser bundle", () => {
-    expect(listNodeMetadata().length).toBeGreaterThanOrEqual(42);
+  it("exposes all 46 typed nodes in the browser bundle", () => {
+    expect(listNodeMetadata().length).toBeGreaterThanOrEqual(46);
   });
 });
 
@@ -189,7 +189,7 @@ describe("Bilingual i18n, WebView Guard & Built PWA Integrity", () => {
     expect(JSON.stringify(manifest.file_handlers)).toContain(".nodereel.json");
 
     const swText = readFileSync(join(DOCS_DIR, "sw.js"), "utf8");
-    expect(swText).toContain("nodereel-pwa-v0.3.0");
+    expect(swText).toContain("nodereel-pwa-v0.4.0");
     expect(swText).toContain("./app/index.js");
     expect(swText).toContain("./app/index.css");
     expect(swText).toContain("status: 503");

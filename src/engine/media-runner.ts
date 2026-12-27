@@ -434,6 +434,38 @@ export class NodeMediaExecutor implements MediaExecutor {
       }
 
       switch (operation) {
+        case "video.mux_audio": {
+          const video = file("video"), audio = file("audio");
+          const videoSeconds = seconds(await probeMediaFile(video, signal));
+          const replacement = await probeMediaFile(audio, signal);
+          if (!streamInfo(replacement).audio) throw new Error("The replacement must include an audio track.");
+          args = ["-i", video, "-i", audio, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-af", "apad", "-t", videoSeconds.toFixed(6), "-movflags", "+faststart"];
+          encodeVideo = false;
+          break;
+        }
+        case "video.contact_sheet": {
+          const src = file("video");
+          const probe = await probeMediaFile(src, signal);
+          const duration = seconds(probe);
+          const cols = bounded(Math.round(num("columns", 3)), 1, 6);
+          const rows = bounded(Math.round(num("rows", 2)), 1, 6);
+          const count = rows * cols;
+          const step = duration / count;
+          const ratio = (probe.width ?? 1) / (probe.height ?? 1);
+          const w = Math.max(2, Math.round(320 * Math.min(1, ratio) / 2) * 2);
+          const h = Math.max(2, Math.round(320 / Math.max(1, ratio) / 2) * 2);
+          Object.assign(metadata, { frameCount: count, columns: cols, rows, intervalSec: step });
+          // Sample the middle of each interval. Clone the final frame for
+          // very short inputs so all cells come from real decoded media.
+          const filter = ["setpts=PTS-STARTPTS", `tpad=stop_mode=clone:stop_duration=${step.toFixed(8)}`,
+            `fps=fps=${count}/${duration.toFixed(8)}:start_time=0:round=near`,
+            `scale=${w}:${h},setsar=1`, `tile=${cols}x${rows}:nb_frames=${count}:margin=4:padding=4:color=0x151820`];
+          args = ["-i", src, "-an", "-vf", filter.join(",")];
+          ext = "png";
+          mimeType = "image/png";
+          break;
+        }
         case "video.trim": {
           const start = Math.max(0, num("startSec", 0));
           const end = Math.max(start + 0.1, num("endSec", 8));
@@ -444,7 +476,9 @@ export class NodeMediaExecutor implements MediaExecutor {
         }
         case "video.resize_crop": {
           const aspect = str("aspect", "9:16");
-          const [w, h] = aspect === "9:16" ? [360, 640] : aspect === "1:1" ? [480, 480]
+          const [w, h] = boolParam(params, "fullHD", false)
+            ? aspect === "9:16" ? [1080, 1920] : aspect === "1:1" ? [1080, 1080] : aspect === "4:3" ? [1440, 1080] : [1920, 1080]
+            : aspect === "9:16" ? [360, 640] : aspect === "1:1" ? [480, 480]
             : aspect === "4:3" ? [640, 480] : [640, 360];
           const filter = str("fitMode", "cover") === "contain"
             ? `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`
@@ -561,6 +595,7 @@ export class NodeMediaExecutor implements MediaExecutor {
         case "image.compose_grid":
           args = gridPlan(files("images"), params);
           break;
+        case "video.watermark":
         case "image.watermark": {
           const text = extractArtifactText(items(inputs, "text")[0]).trim() || str("watermarkText", "NODEREEL STUDIO").trim();
           if (!text) throw new Error("Enter the watermark text.");
@@ -568,7 +603,7 @@ export class NodeMediaExecutor implements MediaExecutor {
           const [x, y] = position(str("corner", "bottom-right"), true, 8);
           const alpha = bounded(num("opacity", 0.72), 0, 1);
           const filter = `drawtext=textfile=label.txt:expansion=none:fontcolor=white@${alpha}:fontsize=max(12\\,h/16):borderw=1:bordercolor=black@${alpha}:x=${x}:y=${y}`;
-          args = ["-i", file("image"), "-vf", filter];
+          args = ["-i", file(operation === "video.watermark" ? "video" : "image"), "-vf", filter];
           break;
         }
         default:
@@ -591,6 +626,7 @@ export class NodeMediaExecutor implements MediaExecutor {
       const probed = await probeMediaFile(temp, signal);
       const { audio, video } = streamInfo(probed);
       if (ext === "mp4" || ext === "png" ? !video : !audio) throw new Error("The output is missing its required media stream.");
+      if (operation === "video.mux_audio" && !audio) throw new Error("The replacement audio was not muxed.");
       if (ext !== "png") seconds(probed);
       const lufs = Number(/"output_i"\s*:\s*"(-?[\d.]+)"/.exec(stderr)?.[1]);
       const key = req.cacheKey.replace(/[^A-Za-z0-9_-]/g, "_");

@@ -1,4 +1,6 @@
 /** Browser-safe templates synchronized with templates/*.nodereel.json. */
+import { PODCAST_CHAPTER_TEMPLATE, SOCIAL_PACK_TEMPLATE, COMFY_BRIDGE_TEMPLATE } from "./delivery.js";
+export { PODCAST_CHAPTER_TEMPLATE, SOCIAL_PACK_TEMPLATE, COMFY_BRIDGE_TEMPLATE };
 import type { WorkflowDocument } from "../types/graph.js";
 
 export const LOCAL_DELIVERY_TEMPLATE: WorkflowDocument = {
@@ -673,6 +675,9 @@ export const AB_THUMBNAIL_COVER_FACTORY_TEMPLATE: WorkflowDocument = {
 
 export const BUILTIN_TEMPLATES: readonly WorkflowDocument[] = [
   LOCAL_DELIVERY_TEMPLATE,
+  PODCAST_CHAPTER_TEMPLATE,
+  SOCIAL_PACK_TEMPLATE,
+  COMFY_BRIDGE_TEMPLATE,
   AI_SHORT_DRAMA_TEMPLATE,
   ECOMMERCE_BATCH_ADS_TEMPLATE,
   PODCAST_TO_VERTICAL_REELS_TEMPLATE,

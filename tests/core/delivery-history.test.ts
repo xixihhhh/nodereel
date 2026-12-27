@@ -23,11 +23,11 @@ afterEach(() => {
 });
 
 describe("Delivery first", () => {
-  it("shows all six templates in the same order and supplies a replacement for every demo node", () => {
+  it("shows all nine templates in the same order and supplies a replacement for every demo node", () => {
     expect(workspace.listTemplates().map(t => t.id)).toEqual(BUILTIN_TEMPLATES.map(t => t.id));
     expect(BUILTIN_TEMPLATES[0]?.id).toBe("local-delivery");
-    expect(demoNodes(LOCAL_DELIVERY_TEMPLATE)).toEqual([]);
-    for (const tpl of BUILTIN_TEMPLATES.slice(1)) {
+    for (const tpl of BUILTIN_TEMPLATES.slice(0, 4)) expect(demoNodes(tpl)).toEqual([]);
+    for (const tpl of BUILTIN_TEMPLATES.slice(4)) {
       const demos = demoNodes(tpl);
       expect(demos.length).toBeGreaterThan(0);
       for (const demo of demos) {

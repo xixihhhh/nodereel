@@ -4,6 +4,7 @@
  * Commands:
  *   nodereel studio [--port 4180] [--host 127.0.0.1] [--workspace .nodereel] [--static docs]
  *   nodereel run <workflow.json|templateId> [--batch rows.csv] [--variants variants.json] [--dry-run] [--from-node <id>] [--concurrency 4] [--workspace .nodereel] [--json]
+ *   nodereel pack validate <dir> [--json]
  *   nodereel validate <workflow.json|templateId> [--json]
  *   nodereel nodes [--category <cat>] [--json]
  *   nodereel cache stats|prune [--all] [--max-age-days <n>] [--max-bytes <n>] [--workspace .nodereel] [--json]
@@ -23,7 +24,7 @@ import { startMcpStdioServer } from "../mcp/server.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 import { startStudioServer } from "../server/index.js";
 
-export const CLI_VERSION = "0.3.0";
+export const CLI_VERSION = "0.4.0";
 
 const HELP_TEXT = `NodeReel v${CLI_VERSION} — Local-First Multimodal Node Workflow OS
 
@@ -31,10 +32,11 @@ Usage:
   nodereel studio [options]                   Start Local Studio HTTP + SSE server (default :4180)
   nodereel run <workflow.json|id> [options]   Execute workflow DAG or CSV batch matrix
   nodereel validate <workflow.json|id>        Validate port types and detect graph cycles
-  nodereel nodes [--category <cat>] [--json]  List 42 nodes and execution capabilities
+  nodereel pack validate <dir> [--json]       Check a declarative node pack and its fixtures
+  nodereel nodes [--category <cat>] [--json]  List 46 nodes and execution capabilities
   nodereel cache stats [--json]               Inspect SHA-256 CAS cache analytics & $ saved
   nodereel cache prune [--all|--max-age-days N|--max-bytes N]
-  nodereel templates [--export <id> <out>]    List or export 6 example workflows
+  nodereel templates [--export <id> <out>]    List or export 9 example workflows
   nodereel mcp [--workspace .nodereel]        Start 10-tool stdio MCP JSON-RPC 2.0 server
   nodereel --version                          Print version (${CLI_VERSION})
   nodereel --help                             Show this help message
@@ -42,6 +44,10 @@ Usage:
 Run Options:
   --batch <rows.csv>        Run CSV batch matrix fan-out
   --variants <file.json>    Optional JSON array of variant overrides
+  --comfy-workflow <file>   Use a ComfyUI API graph or editor JSON in the bridge
+  --comfy-inventory <file>  Compare against a saved object_info JSON offline
+  --comfy-mode <mode>       offline (default), preflight or run
+  --comfy-endpoint <url>    ComfyUI on local loopback (default http://127.0.0.1:8188)
   --dry-run                 Execute with deterministic fixtures (zero paid API calls)
   --from-node <nodeId>      Partial re-execution invalidating <nodeId> and downstream
   --concurrency <n>         Parallel worker pool limit (default: 4)
@@ -108,6 +114,19 @@ export async function runCli(argv: string[]): Promise<number> {
 
   const workspaceDir = typeof flags.workspace === "string" ? flags.workspace : ".nodereel";
   const asJson = Boolean(flags.json);
+
+  if (cmd === "pack") {
+    if (positional[1] !== "validate" || positional.length !== 3) {
+      process.stderr.write("Usage: nodereel pack validate <dir> [--json]\n");
+      return 1;
+    }
+    const { validateNodePack } = await import("../engine/pack-validator.js");
+    const report = await validateNodePack(positional[2]!);
+    if (asJson) process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+    else if (report.valid) process.stdout.write(`VALID: ${report.name}@${report.version} · ${report.checkedNodes} nodes · ${report.checkedFixtures} fixtures · no permissions granted\n`);
+    else process.stderr.write(`INVALID: ${report.errors.join("\n")}\n`);
+    return report.valid ? 0 : 1;
+  }
 
   if (cmd === "nodes") {
     const category = typeof flags.category === "string" ? (flags.category as NodeCategoryId) : undefined;
@@ -185,6 +204,16 @@ export async function runCli(argv: string[]): Promise<number> {
     await workspace.init();
     try {
       const wf = loadWorkflowInput(workspace, target);
+      if (["comfy-workflow", "comfy-inventory", "comfy-endpoint", "comfy-mode"].some(k => k in flags)) {
+        const bridge = wf.nodes.find(node => node.type === "comfyui.validate_and_run");
+        if (!bridge) throw new Error("Choose a workflow with a ComfyUI bridge.");
+        for (const [key, name] of [["comfy-workflow", "workflow"], ["comfy-inventory", "objectInfo"], ["comfy-endpoint", "endpoint"], ["comfy-mode", "mode"]] as const) {
+          const value = flags[key];
+          if (value === undefined) continue;
+          if (typeof value !== "string" || !value.trim()) throw new Error(`Supply a value for --${key}.`);
+          bridge.params[name] = name === "workflow" || name === "objectInfo" ? JSON.parse(readFileSync(resolve(value), "utf8")) : value;
+        }
+      }
       const dryRun = flags["dry-run"] !== undefined ? Boolean(flags["dry-run"]) : false;
       const maxConcurrency =
         typeof flags.concurrency === "string" ? Math.max(1, Number(flags.concurrency) || 4) : 4;
@@ -229,6 +258,9 @@ export async function runCli(argv: string[]): Promise<number> {
         for (const nr of run.nodeRuns) {
           const tag = `${nr.status.toUpperCase()} [${nr.executionMode}, ${nr.verified ? "verified" : "unverified"}] ${nr.durationMs}ms`;
           process.stdout.write(`  - ${nr.nodeId.padEnd(20)} ${nr.nodeType.padEnd(26)} ${tag}${nr.error ? " · " + nr.error : ""}\n`);
+          if (nr.nodeType === "comfyui.validate_and_run" && nr.outputs?.report?.text) {
+            process.stdout.write(nr.outputs.report.text + "\n");
+          }
           for (const asset of Object.values(nr.outputs ?? {})) {
             if (asset.filePath && asset.fileSha256) process.stdout.write(`    ${asset.filePath}  sha256=${asset.fileSha256}\n`);
           }

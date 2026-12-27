@@ -50,7 +50,7 @@ export class StudioRuntime {
   public mode: StudioRuntimeMode = "browser";
   public health: RuntimeHealthInfo = {
     mode: "browser",
-    version: "0.3.0",
+    version: "0.4.0",
     ffmpegAvailable: false,
   };
   private browserEngine = new BrowserStudioEngine();
@@ -101,7 +101,7 @@ export class StudioRuntime {
     // Never probe remote hosts or when browser is offline (guarantees 0 console errors & 0 external requests)
     if ((!isLocalHost && !forceLocal) || navigator.onLine === false) {
       this.mode = "browser";
-      this.health = { mode: "browser", version: "0.3.0", ffmpegAvailable: false };
+      this.health = { mode: "browser", version: "0.4.0", ffmpegAvailable: false };
       return this.health;
     }
 
@@ -125,7 +125,7 @@ export class StudioRuntime {
           this.mode = "local";
           this.health = {
             mode: "local",
-            version: data.version ?? "0.3.0",
+            version: data.version ?? "0.4.0",
             ffmpegAvailable: Boolean(data.ffmpegAvailable),
             workspaceDir: data.workspaceDir,
           };
@@ -139,7 +139,7 @@ export class StudioRuntime {
     }
 
     this.mode = "browser";
-    this.health = { mode: "browser", version: "0.3.0", ffmpegAvailable: false };
+    this.health = { mode: "browser", version: "0.4.0", ffmpegAvailable: false };
     return this.health;
   }
 

@@ -1,0 +1,99 @@
+{
+  "id": "comfyui-workflow-bridge",
+  "name": "ComfyUI workflow bridge",
+  "nameZh": "ComfyUI 工作流桥接",
+  "description": "Build a PNG contact sheet and package it with a ComfyUI API graph and checklist. No server needed for the ZIP.",
+  "descriptionZh": "生成 PNG 接触表，连同 ComfyUI API 工作流和预检清单打包。离线交付不需要启动模型服务。",
+  "schemaVersion": "1.0",
+  "version": "1",
+  "tags": [
+    "local",
+    "ffmpeg",
+    "delivery",
+    "comfyui"
+  ],
+  "nodes": [
+    {
+      "id": "src",
+      "type": "input.media",
+      "position": {
+        "x": 0,
+        "y": 304
+      },
+      "params": {
+        "filePath": "sample://local-delivery"
+      }
+    },
+    {
+      "id": "sheet",
+      "type": "video.contact_sheet",
+      "position": {
+        "x": 305,
+        "y": 304
+      },
+      "params": {
+        "columns": 3,
+        "rows": 2
+      }
+    },
+    {
+      "id": "bridge",
+      "type": "comfyui.validate_and_run",
+      "position": {
+        "x": 610,
+        "y": 304
+      },
+      "params": {
+        "workflow": {
+          "1": {
+            "class_type": "LoadImage",
+            "inputs": {
+              "image": "contact-sheet.png"
+            }
+          },
+          "2": {
+            "class_type": "ImageScale",
+            "inputs": {
+              "image": [
+                "1",
+                0
+              ],
+              "upscale_method": "lanczos",
+              "width": 1280,
+              "height": 720,
+              "crop": "disabled"
+            }
+          },
+          "3": {
+            "class_type": "SaveImage",
+            "inputs": {
+              "images": [
+                "2",
+                0
+              ],
+              "filename_prefix": "NodeReel"
+            }
+          }
+        },
+        "mode": "offline",
+        "endpoint": "http://127.0.0.1:8188"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "src-video-sheet-video",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "sheet",
+      "targetPort": "video"
+    },
+    {
+      "id": "sheet-image-bridge-reference",
+      "source": "sheet",
+      "sourcePort": "image",
+      "target": "bridge",
+      "targetPort": "reference"
+    }
+  ]
+}

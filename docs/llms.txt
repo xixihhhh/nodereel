@@ -1,12 +1,12 @@
-# NodeReel v0.3.0 — Local-First Multimodal Node Workflow OS
+# NodeReel v0.4.0 — Local-First Multimodal Node Workflow OS
 
-> NodeReel is a typed workflow editor and local execution engine with 42 nodes, 14 FFmpeg operations, SHA-256 file checks, SQLite receipts, CLI and 10 MCP tools.
+> NodeReel is a typed workflow editor and local execution engine with 46 nodes, 17 FFmpeg operations, SHA-256 file checks, SQLite receipts, CLI and 10 MCP tools.
 
 ## Links
 - Browser preview PWA: https://xixihhhh.github.io/nodereel/
 - GitHub Repository: https://github.com/xixihhhh/nodereel
 - Releases & Tarballs: https://github.com/xixihhhh/nodereel/releases
-- Official CLI Tarball (v0.3.0): https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz
+- Official CLI Tarball (v0.4.0): https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz
 - Homebrew Formula: `brew install xixihhhh/tap/nodereel`
 - Chinese Documentation: https://github.com/xixihhhh/nodereel/blob/main/README.zh-CN.md
 
@@ -14,23 +14,26 @@
 - Browser and dry runs execute sample graphs. The browser resource panel cannot observe server-side BYOK calls or measure upload bytes. Use local Studio or the CLI with ffmpeg and ffprobe to produce files.
 - **Typed Multimodal Port System**: 9 data types (`text`, `image`, `video`, `audio`, `subtitle`, `timeline`, `table`, `json`, `any`) with deterministic compatibility checking (`canConnectPorts`), Kahn + DFS cycle path detection, topological parallel layer execution, subgraph expansion (`flow.subgraph`), and partial re-execution (`--from-node`).
 - Each node returns executionMode (real, simulated, cached) and verified. Only verified runs and cache hits count towards reported charges and savings. Sources and outputs carry fileSha256. A changed, missing or corrupt file invalidates reuse. Batch resume uses row and variant content.
-- **42 typed nodes across 7 categories**:
+- **46 typed nodes across 7 categories**:
   - Inputs (3): `input.text`, `input.media`, `input.csv_batch`
   - Configured BYOK (5) includes llm.prompt, llm.structured_json, llm.script_writer, image.generate (inline PNG or JPEG) and prompt.expand.
   - Offline AI demos (5) include image.edit, video.generate, tts.synthesize, asr.transcribe and vision.analyze. These produce no verified media.
-  - Video FFmpeg (9): `video.trim`, `video.concat`, `video.resize_crop`, `video.speed`, `video.burn_subtitles`, `video.overlay_pip`, `video.chroma_key`, `video.extract_audio`, `video.probe`
+  - Video FFmpeg (12): `video.trim`, `video.concat`, `video.resize_crop`, `video.speed`, `video.burn_subtitles`, `video.overlay_pip`, `video.chroma_key`, `video.extract_audio`, `video.probe`, `video.mux_audio`, `video.contact_sheet`, `video.watermark`
   - Audio & Image (5): `audio.normalize_lufs`, `audio.mix_duck`, `audio.silence_cut`, `image.compose_grid`, `image.watermark`
   - Data & Control Flow (9): `data.json_map`, `data.template`, `data.merge_rows`, `data.filter`, `flow.branch_if`, `flow.switch`, `flow.merge`, `flow.delay`, `flow.subgraph`
   - Local timeline export (2) includes ecosystem.shot_manifest and ecosystem.cutbridge_fcpxml. Offline demos (2) include ecosystem.thumblab_audit and ecosystem.hotclip_score. They cannot approve a delivery.
+  - ComfyUI bridge (1) uses comfyui.validate_and_run. It packages a real PNG and workflow locally. A retrieved image remains unverified, even after decoding.
   - Outputs (2): `output.save_asset`, `output.zip_bundle`
-- The default local-delivery graph uses a test clip and FFmpeg to produce an MP4 and ZIP. The other five graphs include demo steps. Runs preserve parameter snapshots and history comparisons. MuxGate image jobs persist the original ID before decoding. Treat a gateway simulation as a preview.
-- **6 example workflows**: `local-delivery`, `ai-short-drama`, `ecommerce-batch-ads`, `podcast-to-vertical-reels`, `multilingual-dub-burnin`, `ab-thumbnail-cover-factory`.
+- The default local-delivery graph uses a test clip and FFmpeg to produce an MP4 and ZIP. The next three graphs deliver a mastered chapter, two social cuts, or a ComfyUI preflight ZIP. The remaining five graphs include demo steps. Runs preserve parameter snapshots and history comparisons. MuxGate image jobs persist the original ID before decoding. Treat a gateway simulation as a preview.
+- **9 example workflows**: `local-delivery`, `podcast-chapter-cut`, `social-multi-aspect-pack`, `comfyui-workflow-bridge`, `ai-short-drama`, `ecommerce-batch-ads`, `podcast-to-vertical-reels`, `multilingual-dub-burnin`, `ab-thumbnail-cover-factory`.
 - **10-Tool Stdio MCP Server (`nodereel mcp`)**: `list_nodes`, `list_templates`, `validate_workflow`, `run_workflow`, `run_batch_matrix`, `get_run_history`, `get_cache_stats`, `prune_cache`, `export_shot_manifest`, `export_fcpxml`.
+
+Use Runs > Compare runs for parameter, latency, cache and artifact differences between two saved receipts. Use nodereel pack validate examples/sample-node-pack --json for declarative manifest checks and isolated fixture checks. Never load code from an untrusted node package.
 
 ## CLI Quickstart (Node.js >= 20)
 - `brew install xixihhhh/tap/nodereel`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel studio --port 4180`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ai-short-drama --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel cache stats`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel mcp`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel studio --port 4180`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel cache stats`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel mcp`

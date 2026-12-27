@@ -17,6 +17,7 @@ import type {
   RunRecord,
   WorkflowDocument,
 } from "../types/graph.js";
+import { LocalComfyClient } from "./comfy-client.js";
 import { ByokAiClient } from "./ai-client.js";
 import { DiskArtifactWriter } from "./artifact-writer.js";
 import { DiskCasStore } from "./cas.js";
@@ -107,6 +108,7 @@ export class NodeReelWorkspace {
       mode: "local",
       mediaExecutor: this.mediaExecutor,
       aiClient: this.aiClient,
+      comfyClient: new LocalComfyClient(),
       artifactWriter: this.artifactWriter,
     });
     this.sqlite.saveRun(run);
@@ -140,6 +142,7 @@ export class NodeReelWorkspace {
       mode: "local",
       mediaExecutor: this.mediaExecutor,
       aiClient: this.aiClient,
+      comfyClient: new LocalComfyClient(),
       artifactWriter: this.artifactWriter,
     });
     this.sqlite.saveBatchRun(batch);

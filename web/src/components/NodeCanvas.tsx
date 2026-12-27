@@ -119,7 +119,7 @@ export const NodeCanvas: React.FC<NodeCanvasProps> = ({
     const w = rect.width || stageSize.width;
     const h = rect.height || stageSize.height;
     if (w > 40 && h > 40) {
-      const minReadable = workflow.id === "local-delivery" ? 0 : w < 600 ? 0.52 : 0.62;
+      const minReadable = workflow.tags?.includes("delivery") ? 0 : w < 600 ? 0.52 : 0.62;
       onViewportChange(computeFitViewport(workflow.nodes, w, h, w < 600 ? 20 : 38, minReadable));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

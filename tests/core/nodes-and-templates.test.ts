@@ -14,13 +14,17 @@ import {
   type WorkflowDocument,
 } from "../../src/browser-engine.js";
 
-describe("42+ Production Nodes Registry & Execution", () => {
-  it("registers all 42 required nodes across all 7 categories with bilingual metadata", () => {
+describe("46+ Production Nodes Registry & Execution", () => {
+  it("registers all 46 required nodes across all 7 categories with bilingual metadata", () => {
     const nodes = listNodeDefinitions();
-    expect(nodes.length).toBeGreaterThanOrEqual(42);
+    expect(nodes.length).toBeGreaterThanOrEqual(46);
 
     const requiredIds = [
       // 14 Local FFmpeg / Media
+      "video.mux_audio",
+      "video.contact_sheet",
+      "video.watermark",
+      "comfyui.validate_and_run",
       "video.trim",
       "video.concat",
       "video.resize_crop",
@@ -100,9 +104,9 @@ describe("42+ Production Nodes Registry & Execution", () => {
   });
 });
 
-describe("6 Prebuilt Templates & Ecosystem Interop", () => {
-  it("keeps all 6 built-in templates valid and synchronized with templates/*.nodereel.json", () => {
-    expect(BUILTIN_TEMPLATES).toHaveLength(6);
+describe("9 Prebuilt Templates & Ecosystem Interop", () => {
+  it("keeps all 9 built-in templates valid and synchronized with templates/*.nodereel.json", () => {
+    expect(BUILTIN_TEMPLATES).toHaveLength(9);
     for (const tpl of BUILTIN_TEMPLATES) {
       const validation = validateWorkflow(tpl, NODE_REGISTRY);
       expect(validation.valid, `Template ${tpl.id} invalid: ${JSON.stringify(validation.issues)}`).toBe(true);
@@ -116,7 +120,7 @@ describe("6 Prebuilt Templates & Ecosystem Interop", () => {
     }
   });
 
-  it("runs all 6 built-in templates end-to-end in BrowserStudioEngine and hits 100% CAS on 2nd run", async () => {
+  it("runs all 9 built-in templates end-to-end in BrowserStudioEngine and hits 100% CAS on 2nd run", async () => {
     const engine = new BrowserStudioEngine();
     for (const tpl of BUILTIN_TEMPLATES) {
       const first = await engine.runWorkflow(tpl, { dryRun: true });

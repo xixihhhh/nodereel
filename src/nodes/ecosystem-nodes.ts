@@ -165,7 +165,7 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
   // 37. ecosystem.shot_manifest
   {
     type: "ecosystem.shot_manifest",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "ecosystem",
     labelEn: "Shot Manifest v1.0",
     labelZh: "Shot Manifest v1.0 清单",
@@ -180,7 +180,7 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
     outputs: [{ id: "manifest", labelEn: "shot-manifest v1.0", labelZh: "分镜清单", type: "timeline" }],
     params: [
       { key: "title", labelEn: "Project Title", labelZh: "项目标题", type: "string", defaultValue: "NodeReel Production" },
-      { key: "fps", labelEn: "Frame rate (e.g. 30000/1001)", labelZh: "帧率（如30000/1001）", type: "string", defaultValue: "24" },
+      { key: "fps", labelEn: "Frame rate or source", labelZh: "帧率或 source 跟随原片", type: "string", defaultValue: "24" },
       {
         key: "aspectRatio",
         labelEn: "Aspect Ratio",
@@ -196,7 +196,7 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const title = strParam(ctx.params, "title", "NodeReel Production");
-      const { fps } = frameRate(ctx.params.fps ?? 24);
+      const { fps } = frameRate(ctx.params.fps === "source" ? extractMediaInfo(ctx.inputs.video).fps : ctx.params.fps ?? 24);
       const aspectRatio = strParam(ctx.params, "aspectRatio", "16:9");
       const rawShotsInput = ctx.inputs.shots?.data as Record<string, unknown> | undefined;
       const videoInfo = extractMediaInfo(ctx.inputs.video);
@@ -272,7 +272,7 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
         ],
         shots,
         metadata: {
-          generator: "nodereel@0.3.0",
+          generator: "nodereel@0.4.0",
           preview: ctx.dryRun,
           cacheKey: ctx.cacheKey,
           totalDurationSec: Number(cursor.toFixed(2)),

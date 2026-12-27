@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.0",
+  "name": "@nodereel/sample-node-pack",
+  "version": "1.0.0",
+  "license": "MIT",
+  "permissions": [],
+  "timeoutMs": 2000,
+  "nodes": [
+    {
+      "type": "sample.title_card",
+      "operation": "uppercase",
+      "inputs": {
+        "title": "text"
+      },
+      "outputs": {
+        "heading": "text"
+      },
+      "fixtures": [
+        {
+          "inputs": {
+            "title": "Chapter one"
+          },
+          "expected": {
+            "heading": "CHAPTER ONE"
+          }
+        },
+        {
+          "inputs": {
+            "title": "第 2 集 · Studio"
+          },
+          "expected": {
+            "heading": "第 2 集 · STUDIO"
+          }
+        }
+      ]
+    }
+  ]
+}

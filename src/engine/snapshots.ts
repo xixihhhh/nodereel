@@ -6,6 +6,11 @@ import { canonicalStringify } from "./hash.js";
 function clean<T>(value: T): T {
   return JSON.parse(JSON.stringify(value, (key, item) => {
     if (/^(?:api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|password|secret|token|webhook[_-]?secret)$/i.test(key)) return undefined;
+    if ((key === "workflow" || key === "objectInfo") && typeof item === "string" && item.trim().startsWith("{")) {
+      // The ComfyUI editor accepts both objects and pasted JSON. Feed the
+      // latter through this same field filter before preserving a snapshot.
+      try { return JSON.parse(item); } catch { return undefined; }
+    }
     if (typeof item === "string" && /^https?:\/\//i.test(item)) {
       try {
         const url = new URL(item);

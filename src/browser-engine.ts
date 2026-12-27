@@ -4,6 +4,8 @@
  */
 
 export * from "./types/graph.js";
+export { inspectComfyWorkflow, DEFAULT_COMFY_PROMPT, type ComfyReport, type ComfyPrompt } from "./engine/comfy-preflight.js";
+export { compareRuns, type ArtifactSummary, type RunSide } from "./engine/run-diff.js";
 export { compareWorkflow, type WorkflowChange } from "./engine/snapshots.js";
 export { canonicalStringify, computeCasKey, sha256Bytes, sha256Hex } from "./engine/hash.js";
 export {
@@ -49,6 +51,9 @@ export {
   AB_THUMBNAIL_COVER_FACTORY_TEMPLATE,
   AI_SHORT_DRAMA_TEMPLATE,
   LOCAL_DELIVERY_TEMPLATE,
+  PODCAST_CHAPTER_TEMPLATE,
+  SOCIAL_PACK_TEMPLATE,
+  COMFY_BRIDGE_TEMPLATE,
   BUILTIN_TEMPLATES,
   ECOMMERCE_BATCH_ADS_TEMPLATE,
   MULTILINGUAL_DUB_BURNIN_TEMPLATE,

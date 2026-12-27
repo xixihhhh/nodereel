@@ -1,10 +1,10 @@
 /**
- * 14 Local FFmpeg / Media Production Nodes.
+ * 17 Local FFmpeg / Media Production Nodes.
  * Executes real local `ffmpeg`/`ffprobe` via `ctx.mediaExecutor` when available & not dry-run,
  * with crisp deterministic metadata + SVG/waveform previews in dry-run or browser mode.
  */
 
-import type { NodeDefinition, NodeExecutionContext, NodeExecutionOutput } from "../types/graph.js";
+import type { MediaOperationRequest, NodeDefinition, NodeExecutionContext, NodeExecutionOutput } from "../types/graph.js";
 import {
   boolParam,
   buildMediaPreviewSvg,
@@ -18,21 +18,7 @@ import {
 
 async function maybeRunRealFfmpeg(
   ctx: NodeExecutionContext,
-  operation:
-    | "video.trim"
-    | "video.concat"
-    | "video.resize_crop"
-    | "video.speed"
-    | "video.burn_subtitles"
-    | "video.overlay_pip"
-    | "video.chroma_key"
-    | "video.extract_audio"
-    | "video.probe"
-    | "audio.normalize_lufs"
-    | "audio.mix_duck"
-    | "audio.silence_cut"
-    | "image.compose_grid"
-    | "image.watermark"
+  operation: MediaOperationRequest["operation"]
 ) {
   if (ctx.dryRun) return null;
   if (!ctx.mediaExecutor || !(await ctx.mediaExecutor.isAvailable())) {
@@ -59,7 +45,84 @@ function aspectFromSize(w: number, h: number): "16:9" | "9:16" | "1:1" | "4:3" {
   return "16:9";
 }
 
+async function finishVideo(ctx: NodeExecutionContext, operation: "video.mux_audio" | "video.watermark") {
+  const base = extractMediaInfo(ctx.inputs.video);
+  const real = await maybeRunRealFfmpeg(ctx, operation);
+  const width = real?.width ?? base.width, height = real?.height ?? base.height;
+  const durationSec = real?.durationSec ?? base.durationSec;
+  const fps = real?.fps ?? base.fps;
+  return {
+    outputs: {
+      video: makeArtifact({
+        type: "video", mimeType: "video/mp4", filePath: real?.outputPath, byteSize: real?.byteSize,
+        data: { operation, width, height, durationSec, fps, executedRealFfmpeg: Boolean(real), ...real?.metadata },
+        preview: {
+          kind: "video", summary: `${width}×${height} · ${durationSec.toFixed(2)} s`, resolution: `${width}×${height}`,
+          durationSec, fps, badge: operation === "video.mux_audio" ? "A/V" : "WATERMARK",
+        },
+      }),
+    },
+  };
+}
+
 export const MEDIA_NODES: NodeDefinition[] = [
+  {
+    type: "video.mux_audio", version: "1.0.0", category: "video", estimatedCostUsd: 0, usesFfmpeg: true,
+    labelEn: "Replace Audio", labelZh: "替换音轨",
+    descriptionEn: "Copy the video and mux a new AAC soundtrack to the video duration.",
+    descriptionZh: "保留视频画面，将替换音轨按视频长度封装成 AAC。",
+    inputs: [
+      { id: "video", labelEn: "Video", labelZh: "视频", type: "video", required: true },
+      { id: "audio", labelEn: "New audio", labelZh: "新音轨", type: "audio", required: true },
+    ],
+    outputs: [{ id: "video", labelEn: "Master", labelZh: "成片", type: "video" }],
+    params: [],
+    execute: ctx => finishVideo(ctx, "video.mux_audio"),
+  },
+  {
+    type: "video.watermark", version: "1.0.0", category: "video", estimatedCostUsd: 0, usesFfmpeg: true,
+    labelEn: "Video Watermark", labelZh: "视频水印",
+    descriptionEn: "Burn a text watermark into every frame and retain the soundtrack.",
+    descriptionZh: "将文字水印烧录到每帧并保留原声。",
+    inputs: [
+      { id: "video", labelEn: "Video", labelZh: "视频", type: "video", required: true },
+      { id: "text", labelEn: "Label", labelZh: "文案", type: "text" },
+    ],
+    outputs: [{ id: "video", labelEn: "Watermarked video", labelZh: "水印成片", type: "video" }],
+    params: [
+      { key: "watermarkText", labelEn: "Watermark", labelZh: "水印文案", type: "string", defaultValue: "NODEREEL" },
+      { key: "opacity", labelEn: "Opacity", labelZh: "不透明度", type: "number", defaultValue: 0.82, min: 0.1, max: 1, step: 0.05 },
+      { key: "corner", labelEn: "Corner", labelZh: "位置", type: "select", defaultValue: "bottom-right",
+        options: [
+          { value: "bottom-right", labelEn: "Bottom right", labelZh: "右下" },
+          { value: "bottom-left", labelEn: "Bottom left", labelZh: "左下" },
+          { value: "top-left", labelEn: "Top left", labelZh: "左上" },
+          { value: "top-right", labelEn: "Top right", labelZh: "右上" },
+        ] },
+    ],
+    execute: ctx => finishVideo(ctx, "video.watermark"),
+  },
+  {
+    type: "video.contact_sheet", version: "1.0.0", category: "video", estimatedCostUsd: 0, usesFfmpeg: true,
+    labelEn: "Contact Sheet", labelZh: "帧接触表",
+    descriptionEn: "Sample frames across a video and tile them into a PNG.",
+    descriptionZh: "沿视频等距取帧并合成一张 PNG 总览图。",
+    inputs: [{ id: "video", labelEn: "Video", labelZh: "视频", type: "video", required: true }],
+    outputs: [{ id: "image", labelEn: "Frame sheet", labelZh: "接触表", type: "image" }],
+    params: [
+      { key: "columns", labelEn: "Columns", labelZh: "列数", type: "number", defaultValue: 3, min: 1, max: 6, step: 1 },
+      { key: "rows", labelEn: "Rows", labelZh: "行数", type: "number", defaultValue: 2, min: 1, max: 6, step: 1 },
+    ],
+    async execute(ctx) {
+      const real = await maybeRunRealFfmpeg(ctx, "video.contact_sheet");
+      const count = real?.metadata?.frameCount ?? numParam(ctx.params, "columns", 3) * numParam(ctx.params, "rows", 2);
+      return { outputs: { image: makeArtifact({
+        type: "image", mimeType: "image/png", filePath: real?.outputPath, byteSize: real?.byteSize,
+        data: { operation: "video.contact_sheet", executedRealFfmpeg: Boolean(real), ...real?.metadata, width: real?.width, height: real?.height },
+        preview: { kind: "image", summary: `${count} frames`, badge: "PNG", resolution: real ? `${real.width}×${real.height}` : undefined },
+      }) } };
+    },
+  },
   // 1. video.trim
   {
     type: "video.trim",
@@ -217,7 +280,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
   // 3. video.resize_crop
   {
     type: "video.resize_crop",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "video",
     labelEn: "Resize & Reframe",
     labelZh: "分辨率缩放与构图裁切",
@@ -229,16 +292,19 @@ export const MEDIA_NODES: NodeDefinition[] = [
     outputs: [{ id: "video", labelEn: "Reframed Video", labelZh: "重构图视频", type: "video" }],
     params: [
       {
+        key: "fullHD", labelEn: "1080 px short edge", labelZh: "短边 1080 像素", type: "boolean", defaultValue: false,
+      },
+      {
         key: "aspect",
         labelEn: "Target Aspect",
         labelZh: "目标画幅",
         type: "select",
         defaultValue: "9:16",
         options: [
-          { value: "9:16", labelEn: "9:16 Vertical (360×640)", labelZh: "9:16 竖屏 (360×640)" },
-          { value: "16:9", labelEn: "16:9 Widescreen (640×360)", labelZh: "16:9 横屏 (640×360)" },
-          { value: "1:1", labelEn: "1:1 Square (480×480)", labelZh: "1:1 方屏 (480×480)" },
-          { value: "4:3", labelEn: "4:3 Classic (640×480)", labelZh: "4:3 经典 (640×480)" },
+          { value: "9:16", labelEn: "9:16 Vertical", labelZh: "9:16 竖屏" },
+          { value: "16:9", labelEn: "16:9 Widescreen", labelZh: "16:9 横屏" },
+          { value: "1:1", labelEn: "1:1 Square", labelZh: "1:1 方屏" },
+          { value: "4:3", labelEn: "4:3 Classic", labelZh: "4:3 经典" },
         ],
       },
       {
@@ -256,8 +322,9 @@ export const MEDIA_NODES: NodeDefinition[] = [
     async execute(ctx): Promise<NodeExecutionOutput> {
       const aspect = strParam(ctx.params, "aspect", "9:16") as "16:9" | "9:16" | "1:1" | "4:3";
       const fitMode = strParam(ctx.params, "fitMode", "cover");
-      const dims =
-        aspect === "9:16"
+      const dims = boolParam(ctx.params, "fullHD", false)
+        ? { "9:16": { w: 1080, h: 1920 }, "1:1": { w: 1080, h: 1080 }, "4:3": { w: 1440, h: 1080 }, "16:9": { w: 1920, h: 1080 } }[aspect]
+        : aspect === "9:16"
           ? { w: 360, h: 640 }
           : aspect === "1:1"
             ? { w: 480, h: 480 }

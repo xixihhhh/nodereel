@@ -1,5 +1,5 @@
 /**
- * Central Production Node Registry (42 typed nodes across 7 categories).
+ * Central Production Node Registry (46 typed nodes across 7 categories).
  * 100% browser-safe.
  */
 
@@ -12,6 +12,7 @@ import type {
 import { AI_NODES } from "./ai-nodes.js";
 import { DATA_FLOW_NODES } from "./data-flow-nodes.js";
 import { ECOSYSTEM_NODES } from "./ecosystem-nodes.js";
+import { COMFY_NODE } from "./comfy-node.js";
 import { MEDIA_NODES } from "./media-nodes.js";
 
 const DEMO_ONLY = new Set([
@@ -60,6 +61,7 @@ export const NODE_DEFINITIONS: readonly NodeDefinition[] = [
   ...MEDIA_NODES,
   ...DATA_FLOW_NODES.filter((n) => n.category === "data_flow"),
   ...ECOSYSTEM_NODES,
+  COMFY_NODE,
   ...DATA_FLOW_NODES.filter((n) => n.category === "output"),
 ].map(withReceipt);
 

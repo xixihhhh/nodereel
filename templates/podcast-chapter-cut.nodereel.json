@@ -1,0 +1,267 @@
+{
+  "id": "podcast-chapter-cut",
+  "name": "Podcast chapter cut",
+  "nameZh": "播客章节精剪",
+  "description": "Trim a chapter, master to −14 LUFS and burn timed SRT. Deliver MP4, SRT, a contact sheet and a portable shot list.",
+  "descriptionZh": "裁切章节，统一到 −14 LUFS 并烧录 SRT。交付成片、字幕、接触表和可移植分镜清单。",
+  "schemaVersion": "1.0",
+  "version": "1",
+  "tags": [
+    "local",
+    "ffmpeg",
+    "delivery",
+    "podcast"
+  ],
+  "nodes": [
+    {
+      "id": "src",
+      "type": "input.media",
+      "position": {
+        "x": 0,
+        "y": 304
+      },
+      "params": {
+        "filePath": "sample://local-delivery"
+      }
+    },
+    {
+      "id": "trim",
+      "type": "video.trim",
+      "position": {
+        "x": 305,
+        "y": 304
+      },
+      "params": {
+        "startSec": 0.2,
+        "endSec": 1.8
+      }
+    },
+    {
+      "id": "srt",
+      "type": "input.text",
+      "position": {
+        "x": 305,
+        "y": 608
+      },
+      "params": {
+        "text": "1\n00:00:00,040 --> 00:00:00,760\nChapter 01\n\n2\n00:00:00,800 --> 00:00:01,560\nBehind the scenes\n"
+      }
+    },
+    {
+      "id": "extract",
+      "type": "video.extract_audio",
+      "position": {
+        "x": 610,
+        "y": 0
+      },
+      "params": {
+        "format": "wav",
+        "sampleRate": 48000
+      }
+    },
+    {
+      "id": "level",
+      "type": "audio.normalize_lufs",
+      "position": {
+        "x": 915,
+        "y": 0
+      },
+      "params": {
+        "targetLufs": -14,
+        "truePeakDb": -1.5
+      }
+    },
+    {
+      "id": "burn",
+      "type": "video.burn_subtitles",
+      "position": {
+        "x": 610,
+        "y": 456
+      },
+      "params": {
+        "fontSize": 24,
+        "marginBottom": 26,
+        "stylePreset": "clean_box"
+      }
+    },
+    {
+      "id": "master",
+      "type": "video.mux_audio",
+      "position": {
+        "x": 915,
+        "y": 456
+      },
+      "params": {}
+    },
+    {
+      "id": "save",
+      "type": "output.save_asset",
+      "position": {
+        "x": 1220,
+        "y": 0
+      },
+      "params": {
+        "filename": "chapter.mp4"
+      }
+    },
+    {
+      "id": "sheet",
+      "type": "video.contact_sheet",
+      "position": {
+        "x": 1220,
+        "y": 304
+      },
+      "params": {}
+    },
+    {
+      "id": "shots",
+      "type": "ecosystem.shot_manifest",
+      "position": {
+        "x": 1220,
+        "y": 608
+      },
+      "params": {
+        "title": "Podcast chapter",
+        "fps": "source",
+        "aspectRatio": "16:9"
+      }
+    },
+    {
+      "id": "saveShots",
+      "type": "output.save_asset",
+      "position": {
+        "x": 1525,
+        "y": 608
+      },
+      "params": {
+        "filename": "shot-manifest.json"
+      }
+    },
+    {
+      "id": "zip",
+      "type": "output.zip_bundle",
+      "position": {
+        "x": 1525,
+        "y": 304
+      },
+      "params": {
+        "bundleName": "podcast-chapter.zip",
+        "entryNames": "chapter.mp4,chapter.srt,contact-sheet.png,shot-manifest.json"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "src-video-trim-video",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "trim",
+      "targetPort": "video"
+    },
+    {
+      "id": "trim-video-extract-video",
+      "source": "trim",
+      "sourcePort": "video",
+      "target": "extract",
+      "targetPort": "video"
+    },
+    {
+      "id": "extract-audio-level-audio",
+      "source": "extract",
+      "sourcePort": "audio",
+      "target": "level",
+      "targetPort": "audio"
+    },
+    {
+      "id": "trim-video-burn-video",
+      "source": "trim",
+      "sourcePort": "video",
+      "target": "burn",
+      "targetPort": "video"
+    },
+    {
+      "id": "srt-text-burn-subtitle",
+      "source": "srt",
+      "sourcePort": "text",
+      "target": "burn",
+      "targetPort": "subtitle"
+    },
+    {
+      "id": "burn-video-master-video",
+      "source": "burn",
+      "sourcePort": "video",
+      "target": "master",
+      "targetPort": "video"
+    },
+    {
+      "id": "level-audio-master-audio",
+      "source": "level",
+      "sourcePort": "audio",
+      "target": "master",
+      "targetPort": "audio"
+    },
+    {
+      "id": "master-video-save-asset",
+      "source": "master",
+      "sourcePort": "video",
+      "target": "save",
+      "targetPort": "asset"
+    },
+    {
+      "id": "master-video-sheet-video",
+      "source": "master",
+      "sourcePort": "video",
+      "target": "sheet",
+      "targetPort": "video"
+    },
+    {
+      "id": "master-video-shots-video",
+      "source": "master",
+      "sourcePort": "video",
+      "target": "shots",
+      "targetPort": "video"
+    },
+    {
+      "id": "srt-text-shots-subtitle",
+      "source": "srt",
+      "sourcePort": "text",
+      "target": "shots",
+      "targetPort": "subtitle"
+    },
+    {
+      "id": "shots-manifest-saveShots-asset",
+      "source": "shots",
+      "sourcePort": "manifest",
+      "target": "saveShots",
+      "targetPort": "asset"
+    },
+    {
+      "id": "master-video-zip-assets",
+      "source": "master",
+      "sourcePort": "video",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "srt-text-zip-assets",
+      "source": "srt",
+      "sourcePort": "text",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "sheet-image-zip-assets",
+      "source": "sheet",
+      "sourcePort": "image",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "shots-manifest-zip-manifest",
+      "source": "shots",
+      "sourcePort": "manifest",
+      "target": "zip",
+      "targetPort": "manifest"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { demoHint, demoNodes } from "../utils/demo-nodes.js";
+import { RunDiffInspector } from "./RunDiffInspector.js";
 import { RunSnapshotPanel } from "./RunSnapshotPanel.js";
 import { readableError, runNotice } from "../utils/run-notice.js";
 import React, { useEffect, useMemo, useState } from "react";
@@ -19,6 +20,7 @@ import {
 import {
   type BatchMatrixRecord,
   type BatchVariant,
+  type ComfyReport,
   type CacheStats,
   NODE_CATEGORIES,
   NODE_REGISTRY,
@@ -115,6 +117,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       : structuredClone(DEFAULT_BATCH_VARIANTS)
   );
   const [newVariantLabel, setNewVariantLabel] = useState("");
+  const [workflowError, setWorkflowError] = useState("");
 
   useEffect(() => {
     setBatchCsv(workflow.batchSampleCsv || DEFAULT_BATCH_CSV);
@@ -183,6 +186,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <select
             className="nr-select"
             style={{ maxWidth: "100%" }}
+            aria-label={label}
             value={String(rawVal ?? "")}
             onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
           >
@@ -224,9 +228,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       return (
         <div className="nr-field" key={schema.key}>
           <span className="nr-field-label">{label}</span>
+          {node.type === "comfyui.validate_and_run" && schema.key === "workflow" && <>
+            <label className="nr-btn">
+              {locale === "zh" ? "导入 ComfyUI JSON" : "Import ComfyUI JSON"}
+              <input hidden type="file" accept=".json,application/json" data-testid="comfy-import" onChange={async e => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                if (!file) return;
+                try {
+                  if (file.size > 4 * 1024 * 1024) throw new Error();
+                  const value = JSON.parse(await file.text());
+                  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error();
+                  onUpdateNodeParam(node.id, schema.key, value);
+                  setWorkflowError("");
+                } catch { setWorkflowError(locale === "zh" ? "请选择 4 MB 以内的工作流 JSON。" : "Choose a workflow JSON file under 4 MB."); }
+              }}/>
+            </label>
+            {workflowError && <p role="alert">{workflowError}</p>}
+          </>}
           <textarea
             className={`nr-textarea${schema.type !== "textarea" ? " mono" : ""}`}
             rows={schema.type === "csv" ? 4 : 3}
+            aria-label={label}
             value={strVal}
             placeholder={schema.placeholder}
             onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
@@ -488,7 +511,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       ? locale === "zh" ? "已换成你的视频，运行后可下载 MP4 和 ZIP。" : "Your video is selected. Run to download the MP4 and ZIP."
                       : locale === "zh" && workflow.descriptionZh ? workflow.descriptionZh : workflow.description}
                   </p>
-                  {workflow.id === "local-delivery" && source && (
+                  {workflow.tags?.includes("delivery") && source && (
                     <div className="nr-delivery-intro">
                       {local ? (
                         <>
@@ -648,7 +671,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <>
                 {local && inspectedRun.verified && (
                   <div className="nr-delivery-links">
-                    {inspectedRun.nodeRuns.filter((n) => n.verified && ["output.save_asset", "output.zip_bundle"].includes(n.nodeType)).map((n) => {
+                    {inspectedRun.nodeRuns.filter((n) => n.verified && ["output.save_asset", "output.zip_bundle", "comfyui.validate_and_run"].includes(n.nodeType)).map((n) => {
                       const artifact = Object.values(n.outputs ?? {})[0];
                       const name = artifact?.filePath?.split(/[\\/]/).pop();
                       return name && artifact?.fileSha256 ? <a key={n.id} className="nr-btn nr-btn-emerald"
@@ -656,6 +679,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     })}
                   </div>
                 )}
+                {inspectedRun.nodeRuns.filter(n => n.nodeType === "comfyui.validate_and_run" && n.outputs?.report).map(n =>
+                  <div key={n.id} className="nr-section-card" data-testid="comfy-preflight">
+                    <span className="nr-section-title">{locale === "zh" ? "ComfyUI 预检" : "ComfyUI preflight"}</span>
+                    <span>{locale === "zh" ? (() => {
+                      const report = n.outputs!.report!.data as ComfyReport;
+                      return report.ready ? "本机节点和模型已核对"
+                        : !report.inventoryChecked ? `已解析 ${report.nodeCount} 个节点，尚未核对本机清单`
+                        : `缺少 ${report.missingNodes.length} 个节点、${report.missingModels.length} 个模型，${report.uncheckedModels.length} 个模型待确认`;
+                    })() : n.outputs?.report?.preview.summary}</span>
+                    <details><summary>{locale === "zh" ? "查看清单" : "View checklist"}</summary>
+                      <pre className="nr-snapshot-diff mono">{n.outputs?.report?.text}</pre>
+                    </details>
+                    {local && n.outputs?.image?.fileSha256 && !n.outputs.image.verified &&
+                      <a className="nr-btn" download="review.png" href={`./api/artifacts/${n.cacheKey}?raw=1&sha256=${n.outputs.image.fileSha256}`}>
+                        {locale === "zh" ? "下载待核验 PNG" : "Download unverified PNG"}
+                      </a>}
+                  </div>
+                )}
+                <RunDiffInspector runs={runs} current={inspectedRun} local={local} locale={locale} />
                 <RunSnapshotPanel run={inspectedRun} current={workflow} locale={locale}
                   disabled={isRunning || isRunningBatch} onRestore={onRestoreRun} />
                 <div className="nr-section-card">

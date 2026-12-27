@@ -3,6 +3,7 @@
  */
 
 export * from "./browser-engine.js";
+export { LocalComfyClient, localComfyOrigin } from "./engine/comfy-client.js";
 export { SqliteWorkspaceStore, type ProjectRecord } from "./storage/sqlite-store.js";
 export { DiskCasStore } from "./engine/cas.js";
 export {
@@ -33,4 +34,5 @@ export {
   type JsonRpcResponse,
   type McpToolDefinition,
 } from "./mcp/server.js";
+export { validateNodePack, type PackReport } from "./engine/pack-validator.js";
 export { CLI_VERSION, runCli } from "./cli/index.js";

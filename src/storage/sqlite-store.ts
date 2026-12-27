@@ -517,6 +517,14 @@ export class SqliteWorkspaceStore {
     return this.hydrateRun(row, nodeRows);
   }
 
+  /** Selectors need every run, without decoding thousands of previews. */
+  listRunHeaders() {
+    return this.queryAll<Record<string, unknown>>(
+      "SELECT id, workflow_name AS workflowName, started_at AS startedAt, duration_ms AS durationMs FROM runs ORDER BY started_at DESC, id DESC",
+      [],
+    );
+  }
+
   listRuns(limit = 30, workflowId?: string): RunRecord[] {
     const rows = workflowId
       ? this.queryAll<Record<string, unknown>>(

@@ -55,14 +55,19 @@ jobs:
       - name: Run full test suite
         run: npm test
 
+      - name: Verify local delivery, ZIP downloads and historical run comparison in Chrome
+        if: runner.os == 'Linux' && matrix.node == 22
+        run: npm run test:chrome
+
       - name: CLI & CAS Cache smoke test
         shell: bash
         run: |
           SMOKE_WS=$(node -e "const fs=require('fs'),os=require('os'),path=require('path');const d=path.join(os.tmpdir(),'nodereel-ci-smoke');fs.rmSync(d,{recursive:true,force:true});fs.mkdirSync(d,{recursive:true});console.log(d.replace(/\\\\/g,'/'));")
           VER=$(node dist/cli/index.js --version)
-          test "$VER" = "0.3.0"
-          node dist/cli/index.js nodes --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<42) process.exit(1);"
-          node dist/cli/index.js templates --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<6 || d.templates[0]?.id!=='local-delivery') process.exit(1);"
+          test "$VER" = "0.4.0"
+          node dist/cli/index.js nodes --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<46) process.exit(1);"
+          node dist/cli/index.js templates --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<9 || d.templates[0]?.id!=='local-delivery') process.exit(1);"
+          node dist/cli/index.js pack validate examples/sample-node-pack --json
           node dist/cli/index.js validate ai-short-drama
           node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheMisses<12) process.exit(1);"
           node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheHits<12) process.exit(1);"

@@ -1,0 +1,235 @@
+{
+  "id": "social-multi-aspect-pack",
+  "name": "Social multi-aspect pack",
+  "nameZh": "多画幅社媒交付包",
+  "description": "Create vertical and square MP4s in parallel with the same text watermark. Bundle both cuts and frame sheets.",
+  "descriptionZh": "并行导出带统一水印的 9:16 竖屏和 1:1 方屏视频，连同两张接触表一起打包。",
+  "schemaVersion": "1.0",
+  "version": "1",
+  "tags": [
+    "local",
+    "ffmpeg",
+    "delivery",
+    "social"
+  ],
+  "nodes": [
+    {
+      "id": "src",
+      "type": "input.media",
+      "position": {
+        "x": 0,
+        "y": 304
+      },
+      "params": {
+        "filePath": "sample://local-delivery"
+      }
+    },
+    {
+      "id": "brand",
+      "type": "input.text",
+      "position": {
+        "x": 305,
+        "y": 456
+      },
+      "params": {
+        "text": "NODEREEL"
+      }
+    },
+    {
+      "id": "portrait",
+      "type": "video.resize_crop",
+      "position": {
+        "x": 305,
+        "y": 0
+      },
+      "params": {
+        "aspect": "9:16",
+        "fitMode": "cover",
+        "fullHD": true
+      }
+    },
+    {
+      "id": "square",
+      "type": "video.resize_crop",
+      "position": {
+        "x": 305,
+        "y": 912
+      },
+      "params": {
+        "aspect": "1:1",
+        "fitMode": "cover",
+        "fullHD": true
+      }
+    },
+    {
+      "id": "portraitMark",
+      "type": "video.watermark",
+      "position": {
+        "x": 610,
+        "y": 152
+      },
+      "params": {}
+    },
+    {
+      "id": "squareMark",
+      "type": "video.watermark",
+      "position": {
+        "x": 610,
+        "y": 760
+      },
+      "params": {}
+    },
+    {
+      "id": "portraitSave",
+      "type": "output.save_asset",
+      "position": {
+        "x": 915,
+        "y": 0
+      },
+      "params": {
+        "filename": "portrait.mp4"
+      }
+    },
+    {
+      "id": "portraitSheet",
+      "type": "video.contact_sheet",
+      "position": {
+        "x": 915,
+        "y": 304
+      },
+      "params": {}
+    },
+    {
+      "id": "squareSheet",
+      "type": "video.contact_sheet",
+      "position": {
+        "x": 915,
+        "y": 608
+      },
+      "params": {}
+    },
+    {
+      "id": "squareSave",
+      "type": "output.save_asset",
+      "position": {
+        "x": 915,
+        "y": 912
+      },
+      "params": {
+        "filename": "square.mp4"
+      }
+    },
+    {
+      "id": "zip",
+      "type": "output.zip_bundle",
+      "position": {
+        "x": 1220,
+        "y": 456
+      },
+      "params": {
+        "bundleName": "social-pack.zip",
+        "entryNames": "portrait.mp4,square.mp4,portrait-sheet.png,square-sheet.png"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "src-video-portrait-video",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "portrait",
+      "targetPort": "video"
+    },
+    {
+      "id": "portrait-video-portraitMark-video",
+      "source": "portrait",
+      "sourcePort": "video",
+      "target": "portraitMark",
+      "targetPort": "video"
+    },
+    {
+      "id": "brand-text-portraitMark-text",
+      "source": "brand",
+      "sourcePort": "text",
+      "target": "portraitMark",
+      "targetPort": "text"
+    },
+    {
+      "id": "portraitMark-video-portraitSave-asset",
+      "source": "portraitMark",
+      "sourcePort": "video",
+      "target": "portraitSave",
+      "targetPort": "asset"
+    },
+    {
+      "id": "portraitMark-video-portraitSheet-video",
+      "source": "portraitMark",
+      "sourcePort": "video",
+      "target": "portraitSheet",
+      "targetPort": "video"
+    },
+    {
+      "id": "src-video-square-video",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "square",
+      "targetPort": "video"
+    },
+    {
+      "id": "square-video-squareMark-video",
+      "source": "square",
+      "sourcePort": "video",
+      "target": "squareMark",
+      "targetPort": "video"
+    },
+    {
+      "id": "brand-text-squareMark-text",
+      "source": "brand",
+      "sourcePort": "text",
+      "target": "squareMark",
+      "targetPort": "text"
+    },
+    {
+      "id": "squareMark-video-squareSave-asset",
+      "source": "squareMark",
+      "sourcePort": "video",
+      "target": "squareSave",
+      "targetPort": "asset"
+    },
+    {
+      "id": "squareMark-video-squareSheet-video",
+      "source": "squareMark",
+      "sourcePort": "video",
+      "target": "squareSheet",
+      "targetPort": "video"
+    },
+    {
+      "id": "portraitMark-video-zip-assets",
+      "source": "portraitMark",
+      "sourcePort": "video",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "squareMark-video-zip-assets",
+      "source": "squareMark",
+      "sourcePort": "video",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "portraitSheet-image-zip-assets",
+      "source": "portraitSheet",
+      "sourcePort": "image",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "squareSheet-image-zip-assets",
+      "source": "squareSheet",
+      "sourcePort": "image",
+      "target": "zip",
+      "targetPort": "assets"
+    }
+  ]
+}

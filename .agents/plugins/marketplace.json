@@ -20,7 +20,7 @@
       },
       "category": "Media",
       "description": "Run and inspect local media workflows with FFmpeg, run snapshots and reusable artifacts.",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "skills": [
         "./skills/nodereel"
       ],

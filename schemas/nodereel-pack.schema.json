@@ -1,0 +1,135 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "NodeReel declarative node pack v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "name",
+    "version",
+    "license",
+    "permissions",
+    "timeoutMs",
+    "nodes"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^(?:@[a-z0-9][a-z0-9-]*\\/)?[a-z0-9][a-z0-9_-]*$"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9.\\-+]*$"
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "network",
+          "filesystem",
+          "ffmpeg"
+        ]
+      }
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 5000
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/definitions/node"
+      }
+    }
+  },
+  "definitions": {
+    "ports": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 16,
+      "propertyNames": {
+        "pattern": "^(?!constructor$|prototype$)[a-z][a-zA-Z0-9_]{0,39}$"
+      },
+      "additionalProperties": {
+        "enum": [
+          "text",
+          "json",
+          "image",
+          "video",
+          "audio",
+          "subtitle",
+          "timeline",
+          "table"
+        ]
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "required": [
+        "inputs",
+        "expected"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "inputs": {
+          "type": "object"
+        },
+        "expected": {
+          "type": "object"
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "operation",
+        "inputs",
+        "outputs",
+        "fixtures"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,39}\\.[a-z][a-z0-9_]{0,39}$"
+        },
+        "operation": {
+          "enum": [
+            "identity",
+            "uppercase",
+            "concat"
+          ]
+        },
+        "inputs": {
+          "$ref": "#/definitions/ports"
+        },
+        "outputs": {
+          "$ref": "#/definitions/ports"
+        },
+        "fixtures": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/fixture"
+          }
+        }
+      }
+    }
+  }
+}

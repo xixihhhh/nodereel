@@ -7,6 +7,7 @@
 
 import type {
   AiClient,
+  ComfyClient,
   ArtifactValue,
   ArtifactPreview,
   ArtifactWriter,
@@ -42,6 +43,7 @@ export interface ExecuteWorkflowOptions {
   simulatedNodeDelayMs?: number;
   mediaExecutor?: MediaExecutor;
   aiClient?: AiClient;
+  comfyClient?: ComfyClient;
   artifactWriter?: ArtifactWriter;
   subgraphs?: Record<string, WorkflowDocument>;
   batchRow?: Record<string, unknown>;
@@ -408,6 +410,10 @@ export async function executeWorkflow(
           }
         }
       }
+      // A local ComfyUI server is mutable. Never replay a stale model
+      // inventory or let a later job overwrite a previous image receipt.
+      const liveComfy = node.type === "comfyui.validate_and_run" && !preview && normalizedParams.mode !== "offline";
+      if (liveComfy) casParams.__run = runId;
       const keyFor = (executionMode: "real" | "simulated") => computeCasKey({
         nodeType: def.type,
         nodeVersion: def.version,
@@ -422,7 +428,7 @@ export async function executeWorkflow(
       const nodeStartedAt = new Date(nodeStartMs).toISOString();
       const bypassCache =
         Boolean(options.forceRecompute) || Boolean(invalidateSet && invalidateSet.has(nodeId)) ||
-        (!dryRun && node.type === "flow.delay");
+        liveComfy || (!dryRun && node.type === "flow.delay");
 
       const release = !dryRun && !bypassCache && !inputError ? await acquireKey(cas, cacheKey) : undefined;
       try {
@@ -487,7 +493,7 @@ export async function executeWorkflow(
         await cas.recordMiss();
         cacheMisses += 1;
 
-        const maxRetries = Math.max(0, node.retry?.maxRetries ?? 0);
+        const maxRetries = liveComfy ? 0 : Math.max(0, node.retry?.maxRetries ?? 0);
         const retryDelayMs = Math.max(0, node.retry?.retryDelayMs ?? 100);
         const timeoutMs = node.timeoutMs ?? options.defaultTimeoutMs ?? 60_000;
         let attempts = 0;
@@ -530,6 +536,7 @@ export async function executeWorkflow(
                 batchVariant: options.batchVariant,
                 mediaExecutor: options.mediaExecutor,
                 aiClient: options.aiClient,
+                comfyClient: options.comfyClient,
                 onRemoteJob: (id) => { remoteJobId = id; },
                 artifactWriter: options.artifactWriter,
                 subgraphs: options.subgraphs,

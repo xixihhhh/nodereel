@@ -522,6 +522,9 @@ export interface MediaOperationRequest {
   reportProgress?: (progress: number, message: string) => void;
   signal?: AbortSignal;
   operation:
+    | "video.mux_audio"
+    | "video.contact_sheet"
+    | "video.watermark"
     | "video.trim"
     | "video.concat"
     | "video.resize_crop"
@@ -646,7 +649,14 @@ export interface ArtifactWriter {
   }>;
 }
 
+export interface ComfyClient {
+  inventory(endpoint: string, signal?: AbortSignal): Promise<unknown>;
+  generate(endpoint: string, prompt: import("../engine/comfy-preflight.js").ComfyPrompt,
+    reference?: ArtifactValue, signal?: AbortSignal, onJob?: (id: string) => void): Promise<{ promptId: string; png: Uint8Array }>;
+}
+
 export interface NodeExecutionContext {
+  comfyClient?: ComfyClient;
   onRemoteJob?: (jobId: string) => void;
   runId: string;
   node: WorkflowNode;

@@ -896,7 +896,7 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
   // 42. output.zip_bundle
   {
     type: "output.zip_bundle",
-    version: "1.0.0",
+    version: "1.1.0",
     category: "output",
     labelEn: "Export ZIP Bundle",
     labelZh: "打包 ZIP 交付物",
@@ -909,15 +909,41 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
     ],
     outputs: [{ id: "bundle", labelEn: "ZIP Bundle", labelZh: "ZIP 交付包", type: "json" }],
     params: [
+      { key: "entryNames", labelEn: "File names in wire order, separated by commas", labelZh: "按连线顺序填写文件名，用逗号分隔", type: "string", defaultValue: "" },
       { key: "bundleName", labelEn: "Archive Name", labelZh: "压缩包文件名", type: "string", defaultValue: "nodereel-deliverable.zip" },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const bundleName = strParam(ctx.params, "bundleName", "nodereel-deliverable.zip");
       const allAssets = [...(ctx.inputLists.assets ?? []), ...(ctx.inputLists.manifest ?? [])];
-      const entries = allAssets.map((asset, index) => ({
-        name: `artifact_${String(index + 1).padStart(2, "0")}.${assetExtension(asset)}`,
-        content: assetContent(asset, ctx.dryRun),
-      }));
+      const rawNames = strParam(ctx.params, "entryNames", "").trim();
+      const names = rawNames ? rawNames.split(",").map(s => s.trim()) : [];
+      if (rawNames && (names.length !== allAssets.length ||
+          new Set(names.map(s => s.toLowerCase())).size !== names.length)) {
+        throw new Error("Give every connected asset a unique filename. Put the manifest last.");
+      }
+      const entries = allAssets.map((asset, index) => {
+        const ext = assetExtension(asset);
+        const name = names[index] ?? `artifact_${String(index + 1).padStart(2, "0")}.${ext}`;
+        const srt = asset.type === "text" && asset.text?.includes("-->") && /\.srt$/i.test(name);
+        if (!/^[\p{L}\p{N}_-][\p{L}\p{N}._-]{0,159}$/u.test(name) ||
+            (!srt && !name.toLowerCase().endsWith("." + ext))) {
+          throw new Error(`Choose a filename ending in .${ext} for asset ${index + 1}.`);
+        }
+        let content = assetContent(asset, ctx.dryRun);
+        if (rawNames && asset.type === "timeline" && !ctx.dryRun) {
+          // Keep a packaged shot list portable without changing the working copy.
+          const manifest = structuredClone(asset.data) as { shots?: Array<{ source_uri: string }> };
+          if (Array.isArray(manifest?.shots)) {
+            for (const shot of manifest.shots) {
+              const source = allAssets.findIndex(a => a.filePath && a.filePath === shot.source_uri);
+              if (source < 0) throw new Error("Connect each shot's source file before packaging a named manifest.");
+              shot.source_uri = names[source]!;
+            }
+            content = JSON.stringify(manifest, null, 2);
+          }
+        }
+        return { name, content };
+      });
       let filePath: string | undefined;
       let byteSize = allAssets.reduce((sum, a) => sum + a.byteSize, 0);
       if (!ctx.dryRun) {

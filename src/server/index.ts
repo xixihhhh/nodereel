@@ -264,7 +264,7 @@ export async function createStudioServer(
         sendJson(res, 200, {
           ok: true,
           name: "nodereel",
-          version: "0.3.0",
+          version: "0.4.0",
           mode: "local",
           ffmpegAvailable,
           workspaceDir: workspace.workspaceDir,
@@ -427,6 +427,10 @@ export async function createStudioServer(
 
       // GET /api/runs
       if (method === "GET" && pathname === "/api/runs") {
+        if (reqUrl.searchParams.get("summary") === "1") {
+          sendJson(res, 200, { runs: workspace.sqlite.listRunHeaders() });
+          return;
+        }
         const limit = Number(reqUrl.searchParams.get("limit") ?? "30");
         const workflowId = reqUrl.searchParams.get("workflowId") ?? undefined;
         const runs = workspace.sqlite.listRuns(
@@ -616,7 +620,7 @@ export async function createStudioServer(
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           `<!doctype html><html><body style="background:#0B0D10;color:#E2E8F0;font-family:ui-monospace,monospace;padding:32px">` +
-            `<h2>NodeReel Local Studio API v0.3.0</h2>` +
+            `<h2>NodeReel Local Studio API v0.4.0</h2>` +
             `<p>API running at <code>/api/health</code>. Build studio web bundle into <code>docs/</code> to serve the canvas UI.</p>` +
             `</body></html>`
         );

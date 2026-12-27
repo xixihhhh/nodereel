@@ -4,6 +4,14 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-27
+
+- Add podcast chapter, social aspect pack and ComfyUI workflow bridge to the existing local delivery template. All four create files without model credentials.
+- Add audio replacement, per-frame video watermarking, 1080 px reframing and PNG contact sheets. Package named files and portable media references in ZIPs.
+- Inspect ComfyUI editor and API JSON, compare an inventory and optionally submit a prompt on loopback. Retrieved image provenance remains unverified.
+- Validate declarative node packs and run typed fixtures in isolated workers without loading third-party code.
+- Compare two saved runs in Studio with effective parameters, CAS status, duration deltas and file digests.
+
 ## [0.3.0] - 2026-12-27
 
 - Start with the five-step local delivery graph, import your own video, and download verified MP4 and ZIP outputs. Demo steps in the other templates include replacement instructions.

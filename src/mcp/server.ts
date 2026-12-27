@@ -23,7 +23,7 @@ import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const MCP_SERVER_NAME = "nodereel";
-export const MCP_SERVER_VERSION = "0.3.0";
+export const MCP_SERVER_VERSION = "0.4.0";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -49,7 +49,7 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "list_nodes",
     description:
-      "List all 42 NodeReel nodes with execution capabilities, typed input/output ports, parameter schemas, estimated USD cost, and optional category filter (input, ai, video, audio_image, data_flow, ecosystem, output).",
+      "List all 46 NodeReel nodes with execution capabilities, typed input/output ports, parameter schemas, estimated USD cost, and optional category filter (input, ai, video, audio_image, data_flow, ecosystem, output).",
     inputSchema: {
       type: "object",
       properties: {
@@ -60,7 +60,7 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "list_templates",
     description:
-      "List all 6 built-in NodeReel workflow templates (Local Delivery, AI Short-Drama, E-Commerce Batch Ads, Podcast-to-Vertical-Reels, Multilingual Dub & Burn-In, A/B Thumbnail & Cover Factory).",
+      "List all 9 built-in NodeReel workflow templates (Local Delivery, Podcast Chapter Cut, Social Multi-Aspect Pack, ComfyUI Workflow Bridge, AI Short-Drama, E-Commerce Batch Ads, Podcast-to-Vertical-Reels, Multilingual Dub & Burn-In, A/B Thumbnail & Cover Factory).",
     inputSchema: {
       type: "object",
       properties: {

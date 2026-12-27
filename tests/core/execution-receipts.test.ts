@@ -29,11 +29,11 @@ function one(type: string, params: Record<string, unknown> = {}): WorkflowDocume
 const localMode = { mode: "local", dryRun: false } as const;
 
 describe("Execution receipts and CAS provenance", () => {
-  it("labels all 42 definitions and all preview results, including cached previews", async () => {
+  it("labels all 46 definitions and all preview results, including cached previews", async () => {
     const definitions = listNodeMetadata();
-    expect(definitions).toHaveLength(42);
+    expect(definitions).toHaveLength(46);
     expect(definitions.every((n) => n.capability)).toBe(true);
-    expect(definitions.filter((n) => n.capability === "media")).toHaveLength(14);
+    expect(definitions.filter((n) => n.capability === "media")).toHaveLength(17);
     expect(definitions.filter((n) => n.capability === "byok")).toHaveLength(5);
     expect(definitions.filter((n) => n.capability === "demo")).toHaveLength(7);
     const cas = new MemoryCasStore();

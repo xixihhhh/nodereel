@@ -1508,3 +1508,42 @@ button.nr-demo-step:hover { border-color: #c08333; }
 .nr-snapshot-diff strong { color: #93c5fd; }
 .nr-snapshot-diff span { color: #facc89; }
 .nr-section-card summary { cursor: pointer; font-size: 11.5px; color: #94a3b8; }
+
+/* Keep run columns aligned while the receipt list scrolls beneath the selectors. */
+.nr-btn[data-testid="compare-runs"] { flex: none; min-height: 32px; }
+.nr-run-diff {
+  width: min(980px, 96vw); max-width: 96vw; max-height: 90dvh; margin: auto;
+  padding: 0 20px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+  color: var(--ink-primary); background: var(--bg-card); overflow: auto; font-size: 12px;
+  box-shadow: 0 24px 80px #0009; overscroll-behavior: contain;
+}
+.nr-run-diff::backdrop { background: rgba(5,7,10,.76); backdrop-filter: blur(4px); }
+.nr-run-diff h2 { margin: 0; font-size: 16px; }
+.nr-run-diff h3 { margin: 22px 0 6px; font-size: 13px; }
+.nr-run-diff p { color: var(--ink-secondary); margin: 10px 0; }
+.nr-diff-head { position: sticky; z-index: 1; top: 0; background: var(--bg-card); padding-top: 14px; }
+.nr-diff-row {
+  display: grid; grid-template-columns: minmax(120px, .62fr) repeat(2, minmax(0, 1fr));
+  align-items: start; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border-subtle);
+  line-height: 1.5; overflow-wrap: anywhere;
+}
+.nr-diff-row > * { min-width: 0; }
+.nr-diff-row .hit { color: #6ee7b7; }
+.nr-diff-row .miss { color: #fbbf7e; }
+.nr-diff-row small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-secondary); }
+.nr-diff-choose { border-top: 0; border-bottom: 1px solid var(--border-default); }
+.nr-diff-choose .nr-btn { justify-self: start; }
+.nr-diff-choose .nr-select { width: 100%; max-width: none; text-overflow: ellipsis; }
+.nr-diff-total { border-top: 0; }
+.nr-diff-total b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.nr-diff-file { margin-top: 6px; color: #d2dbea; }
+.nr-diff-row code { font-size: 11px; color: #bed2ed; white-space: pre-wrap; max-height: 11em; overflow: auto; }
+.nr-diff-file code { color: var(--ink-secondary); }
+@media (max-width: 650px) {
+  .nr-run-diff { padding: 0 12px 14px; }
+  .nr-diff-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; }
+  .nr-diff-row > :first-child { grid-column: 1 / -1; }
+  .nr-diff-row > strong small { display: inline; margin-left: 8px; }
+  .nr-diff-choose .nr-btn { position: absolute; top: 14px; right: 48px; }
+  .nr-diff-choose .nr-select { font-size: 12px; padding-inline: 4px; }
+}

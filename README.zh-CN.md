@@ -11,7 +11,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![安全审计](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.3.0](https://img.shields.io/badge/release-v0.3.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.3.0)
+[![Release v0.4.0](https://img.shields.io/badge/release-v0.4.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.4.0)
 [![MIT 协议](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -28,11 +28,43 @@
 
 本地运行可查看 FFmpeg 进度、解码帧和音频前一分钟的波形。在运行历史选择一条记录，比较当时与当前画布的差异，再恢复到画布。恢复操作支持撤销，不会自动执行。快照包括节点版本、实际参数和批次输入，源素材需自行保留。不要将密钥写进工作流。
 
+## 四套免密钥本地交付工作流
+
+在本机安装 FFmpeg 和 ffprobe 后，前四套模板可直接运行。可先试用两秒测试片，再点「更换视频」换成自己的素材，并根据实际内容调整裁切与字幕时间。网页版用于预览流程。
+
+| 模板 | 产物 |
+| --- | --- |
+| [本地交付](templates/local-delivery.nodereel.json) | 一秒 MP4，以及含剪辑片段与原片探测信息的 ZIP |
+| [播客章节精剪](templates/podcast-chapter-cut.nodereel.json) | 裁切后将 −14 LUFS 音轨封回视频，烧录两条 SRT。分镜清单跟随成片实际帧率。ZIP 另含字幕、帧接触表和引用包内视频的分镜清单。 |
+| [多画幅社媒交付包](templates/social-multi-aspect-pack.nodereel.json) | 并行输出 1080×1920 和 1080×1080 两版带文字水印的视频，各有一张接触表，统一打包 |
+| [ComfyUI 工作流桥接](templates/comfyui-workflow-bridge.nodereel.json) | 打包真实帧接触表、工作流 JSON 和预检清单，默认操作无需启动模型服务 |
+
+```bash
+nodereel run podcast-chapter-cut --json
+nodereel run social-multi-aspect-pack --json
+nodereel run comfyui-workflow-bridge --json
+nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --dry-run --json
+nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --comfy-mode preflight --comfy-endpoint http://127.0.0.1:8188 --json
+nodereel pack validate examples/sample-node-pack --json
+```
+
+### 核对 ComfyUI 工作流
+
+打开「ComfyUI 工作流」节点，点「导入 ComfyUI JSON」。[编辑器格式](https://docs.comfy.org/specs/workflow_json)可以预检，提交任务需要导出 API 格式。离线清单列出所需节点、模型和连接问题。通过 `--comfy-inventory object_info.json` 或节点编辑器填入保存的 `object_info` 核对本机库存。无法核对的模型会标为待确认。ZIP 核验只覆盖实际写出的文件。
+
+选择「核对本机清单」会请求 [ComfyUI 本地接口](https://docs.comfy.org/development/comfyui-server/comms_routes)。检查工作流并确认信任本机已安装的节点后，才选择「上传参考图并在本机运行」或 `--comfy-mode run`。只允许 `127.0.0.1` 或 `localhost` 的显式 HTTP 端口，不跟随重定向。若 `LoadImage` 引用了 `contact-sheet.png`，桥接节点会上传已连接的 PNG。每次运行只提交一次，回收 SaveImage 或 PreviewImage 的首张 PNG，并解码和记录 SHA-256。本机服务也可能是模拟服务，因此回收图片和所属运行始终保留 `verified: false`。请核对 `review.png` 和原始任务后再用。本机等待超时不会取消已提交任务。
+
+### 对比历史运行和检查第三方节点包
+
+在运行面板点「对比两次运行」，左右任选两条记录，可查看实际参数、节点版本、耗时变化、缓存命中、重新计算的节点和产物摘要。对比不会修改当前画布。没有快照的早期记录仍可对比执行结果。
+
+[声明式节点包示例](examples/sample-node-pack/)使用 `nodereel-pack.json`。CLI 先按 [Schema](schemas/nodereel-pack.schema.json) 校验，再由有时间和内存限制的独立工作线程通过内置操作检查测试夹具。校验不授予权限，不加载第三方代码，成功也不会安装或注册节点。
+
 ## 如何确认交付
 
 **浏览器工作台适合预览。** [GitHub Pages](https://xixihhhh.github.io/nodereel/)和`--dry-run`在样例模式运行，不调用本机FFmpeg或付费模型，也不会生成交付文件。浏览器请求面板只统计可见的资源请求，无法测量上传字节或服务端BYOK流量。
 
-**本机工作台可以处理真实文件。** 用`nodereel studio`启动本机服务，或在命令行运行工作流。请先安装带有libx264、subtitles、drawtext、overlay、xstack和xfade的FFmpeg以及ffprobe。使用自己配置的模型接口时，本机服务可能发送提示词并产生费用。
+**本机工作台可以处理真实文件。** 用`nodereel studio`启动本机服务，或在命令行运行工作流。请先安装带有libx264、subtitles、drawtext、tile、overlay、xstack和xfade的FFmpeg以及ffprobe。使用自己配置的模型接口时，本机服务可能发送提示词并产生费用。
 
 - 每个节点返回`executionMode`和`verified`。真实执行标为`real`，演示标为`simulated`，缓存命中标为`cached`。只有`verified: true`的收据才可用于交付。模拟结果及其缓存不计费用和节省。金额取自接口明确返回的费用，未报告时记零，不代表服务商免费。
 - 真实素材用文件字节的SHA-256参与寻址，命中时复查磁盘文件。替换源片、篡改或删除派生文件都会触发必要的重算。清理缓存保留源片和正式导出。
@@ -59,7 +91,7 @@ flowchart LR
     DAG["强类型端口 DAG 调度器\nKahn + DFS 环路检测 · 并发池"]
     CAS["SHA-256 内容寻址缓存\n文件摘要校验"]
     SQLite[("WASM SQLite\n.nodereel/workspace.sqlite\n6 张核心表 · 零 C++ 编译")]
-    Nodes["42 个类型化节点\n14 FFmpeg · 5 BYOK · 7 演示 · 16 本地"]
+    Nodes["46 个类型化节点\n17 FFmpeg · 5 BYOK · 7 演示 · 17 本地"]
   end
 
   subgraph Interfaces["自动化与 Agent 接入"]
@@ -95,22 +127,22 @@ brew install xixihhhh/tap/nodereel
 nodereel studio --port 4180
 ```
 
-### 免全局安装直接运行 v0.3.0 官方 Release 包（Node.js >= 20）
+### 免全局安装直接运行 v0.4.0 官方 Release 包（Node.js >= 20）
 
 ```bash
 # 启动本地工作台
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel studio --port 4180
 
 # 校验并运行内置模板或自定义 .nodereel.json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run
 
 # 再次运行查看预览缓存命中
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel cache stats
 
 # 执行 CSV 批量矩阵裂变
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### 导出真实MP4和ZIP
@@ -125,25 +157,26 @@ nodereel run examples/local-delivery.nodereel.json --json
 
 ---
 
-## 42个节点的执行能力
+## 46个节点的执行能力
 
 | 分类 | 数量 | 连线色标 | 节点列表 |
 | :--- | :---: | :--- | :--- |
 | **输入源** | 3 | 琥珀 `#F59E0B` | `input.text`, `input.media`, `input.csv_batch` |
 | **需要服务配置的BYOK** | 5 | 蓝色 | `llm.prompt`, `llm.structured_json`, `llm.script_writer`, `image.generate`, `prompt.expand` |
 | **仅供离线演示的AI节点** | 5 | 蓝色 | `image.edit`, `video.generate`, `tts.synthesize`, `asr.transcribe`, `vision.analyze` |
-| **本地视频 FFmpeg** | 9 | 朱红 `#FF4D2E` | `video.trim`, `video.concat`, `video.resize_crop`, `video.speed`, `video.burn_subtitles`, `video.overlay_pip`, `video.chroma_key`, `video.extract_audio`, `video.probe` |
+| **本地视频 FFmpeg** | 12 | 朱红 `#FF4D2E` | `video.trim`, `video.concat`, `video.resize_crop`, `video.speed`, `video.burn_subtitles`, `video.overlay_pip`, `video.chroma_key`, `video.extract_audio`, `video.probe`, `video.mux_audio`, `video.watermark`, `video.contact_sheet` |
 | **本地音频与图像 FFmpeg** | 5 | 翠绿 `#10B981` | `audio.normalize_lufs`, `audio.mix_duck`, `audio.silence_cut`, `image.compose_grid`, `image.watermark` |
 | **数据与控制流** | 9 | 岩灰 `#94A3B8` | `data.json_map`, `data.template`, `data.merge_rows`, `data.filter`, `flow.branch_if`, `flow.switch`, `flow.merge`, `flow.delay`, `flow.subgraph` |
 | **本地清单与时间线** | 2 | 金色 | `ecosystem.shot_manifest` (v1.0), `ecosystem.cutbridge_fcpxml` (v1.10) |
+| **ComfyUI 工作流** | 1 | 金色 | `comfyui.validate_and_run` |
 | **仅供离线演示的生态节点** | 2 | 金色 | `ecosystem.thumblab_audit`, `ecosystem.hotclip_score` |
 | **产物导出** | 2 | 银白 `#CBD5E1` | `output.save_asset`, `output.zip_bundle` |
 
 使用`OPENAI_API_KEY`和可选的`OPENAI_BASE_URL`，或设置`OLLAMA_HOST`。网关通过`MUXGATE_API_KEY`和`MUXGATE_BASE_URL`配置，具体模型和端点要与服务匹配。文本接口需要兼容Chat Completions，MuxGate 生图会请求 `b64_json`，在解码前保存任务号并核对 PNG 或 JPEG。清缓存后重试仍按原任务取图。要另下一单，请更换种子。`X-MuxGate-Mode` 缺失、非 live 或 mock 输出均为未验证预览。无凭据时会生成未验证的预览。演示节点不调用对应产品，ThumbLab不返回图片分数，HotClip仅展示文本启发式示例。
 
-### 六套示例工作流
+### 九套示例工作流
 
-`local-delivery` 不需要模型密钥。`ai-short-drama`、`ecommerce-batch-ads`、`podcast-to-vertical-reels`、`multilingual-dub-burnin`和`ab-thumbnail-cover-factory`都包含演示步骤。先用`--dry-run`查看流程。真实交付时请用本机素材或已验证结果替换演示输入。缺文件、缺工具、输入未验证会阻止正式渲染或导出。
+前四套不含演示节点。`ai-short-drama`、`ecommerce-batch-ads`、`podcast-to-vertical-reels`、`multilingual-dub-burnin`和`ab-thumbnail-cover-factory`都包含演示步骤。先用`--dry-run`查看流程。真实交付时请用本机素材或已验证结果替换演示输入。缺文件、缺工具、输入未验证会阻止正式渲染或导出。
 
 ---
 
@@ -159,7 +192,7 @@ nodereel run examples/local-delivery.nodereel.json --json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.3.0/nodereel-0.3.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz",
         "nodereel",
         "mcp"
       ]
@@ -179,6 +212,7 @@ npm ci
 npm run typecheck
 npm run build
 npm test
+npm run test:chrome
 npm audit --audit-level=high
 ```
 

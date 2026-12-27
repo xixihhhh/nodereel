@@ -5,34 +5,33 @@
 # NodeReel
 
 **本地优先多模态节点工作流操作系统**  
-*开源本地版 Weavy / Flora × ComfyUI × n8n — 60fps 无限节点画布、SQLite + SHA-256 内容寻址缓存（CAS）、42 个 FFmpeg / BYOK AI / 生态互操作节点、CSV 批量矩阵、CLI 与 10 工具 MCP 服务。*
+*在节点画布中连接本地素材、FFmpeg、数据处理和可选的模型服务。可用命令行或MCP批量运行，并逐个核验产物。*
 
-[立即体验离线工作台（0 B 云端上传）](https://xixihhhh.github.io/nodereel/) · [English](./README.md) · [Agent Skill](./skills/nodereel/SKILL.md) · [发布版本](https://github.com/xixihhhh/nodereel/releases)
+[体验浏览器离线预览](https://xixihhhh.github.io/nodereel/) · [English](./README.md) · [Agent Skill](./skills/nodereel/SKILL.md) · [发布版本](https://github.com/xixihhhh/nodereel/releases)
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![安全审计](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.1.0)
+[![Release v0.2.0](https://img.shields.io/badge/release-v0.2.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.2.0)
 [![MIT 协议](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
 
-<img src="./docs/assets/demo.gif" alt="NodeReel 实时演示：60fps 无限画布、AI 短剧流水线执行、秒级 SHA-256 CAS 缓存命中与 CSV 批量矩阵" width="100%" />
+<img src="./docs/assets/demo.gif" alt="历史版本的工作流画布和批处理示意，预览不代表真实交付" width="100%" />
 
 </div>
 
 ---
 
-## 为什么选择 NodeReel？
+## 如何确认交付
 
-云端 AI 节点工具动辄每月 $60–$400 订阅费，改一个字幕字号或画幅比例就得为整条链路上游生图/生视频重复付费。**NodeReel** 100% 本地运行，甚至可以在 GitHub Pages 离线浏览器内存里零上传直接跑通整条多模态工作流：
+**浏览器工作台适合预览。** [GitHub Pages](https://xixihhhh.github.io/nodereel/)和`--dry-run`在样例模式运行，不调用本机FFmpeg或付费模型，也不会生成交付文件。浏览器请求面板只统计可见的资源请求，无法测量上传字节或服务端BYOK流量。
 
-- **60fps 精密仪器级画布**：哑光黑曜石（`#0B0D10`）无限画布，支持 `Space+拖拽` / 滚轮缩放（`0.25×–2.0×`）、居中适配（`F`）、拓扑自动整理（`L`）、右下角实时小地图、`⌘K` 命令面板、撤销重做（`⌘Z`/`⇧⌘Z`）、端口类型校验贝塞尔连线，以及节点内实时渲染画面缩略图、音频波形与 `FCPXML v1.10` 徽章。
-- **双模式无感切换**：
-  - **本地运行模式（`nodereel studio`）**：自动探测 `/api/health`，启用真实 `sql.js` 本地 SQLite 持久化（`.nodereel/workspace.sqlite`）、SSE 实时执行事件流、本机真实 `ffmpeg`/`ffprobe` 与磁盘 SHA-256 CAS 缓存。
-  - **离线浏览器模式（[GitHub Pages PWA](https://xixihhhh.github.io/nodereel/)）**：在浏览器内存中运行完全一致的 DAG 调度器与 SHA-256 CAS 引擎，内置 `PerformanceObserver` 实时 `0 B` 隐私审计弹窗，断网/飞行模式下依然可用。
-- **SHA-256 内容寻址缓存（CAS）**：按 `{ nodeType, nodeVersion, normalizedParams, upstreamArtifactHashes }` 生成内容指纹。局部微调下游节点并点击「从当前节点重跑」（或 CLI `--from-node`）时，未改动上游自动秒级 **`CACHED · 0ms · $0.00`** 命中，实时统计命中率与累计节省金额。
-- **CSV × 风格变体批量矩阵**：粘贴商品 SKU 或短剧集数 CSV，叠加多画幅/风格变体一键裂变 `N × M` 任务，自动复用共享 CAS 缓存，支持失败断点续跑。
-- **剪辑与工具生态原生互通**：直接导出标准 `shot-manifest.json` v1.0 与达芬奇 / Final Cut Pro **`FCPXML v1.10`**，无缝衔接 `cutbridge`、`thumblab`、`hotclip` 与 `clipforge`。
+**本机工作台可以处理真实文件。** 用`nodereel studio`启动本机服务，或在命令行运行工作流。请先安装带有libx264、subtitles、drawtext、overlay、xstack和xfade的FFmpeg以及ffprobe。使用自己配置的模型接口时，本机服务可能发送提示词并产生费用。
+
+- 每个节点返回`executionMode`和`verified`。真实执行标为`real`，演示标为`simulated`，缓存命中标为`cached`。只有`verified: true`的收据才可用于交付。模拟结果及其缓存不计费用和节省。金额取自接口明确返回的费用，未报告时记零，不代表服务商免费。
+- 真实素材用文件字节的SHA-256参与寻址，命中时复查磁盘文件。替换源片、篡改或删除派生文件都会触发必要的重算。清理缓存保留源片和正式导出。
+- 按工作流修订、行内容、重复序号和变体参数匹配批次。重排不会串号，修改SKU后会重新执行。每个工作区同一时间只允许一个进程写入。跨进程运行请分别指定`--workspace`。
+- 超时会发出取消信号，不自动重试超时或付费请求。自定义节点必须响应`ctx.signal`，远端服务可能已经受理请求。
 
 ---
 
@@ -40,21 +39,21 @@
 
 ```mermaid
 flowchart LR
-  subgraph Studio["60fps 无限节点画布 (web/ -> docs/)"]
+  subgraph Studio["无限节点画布 (web/ -> docs/)"]
     Canvas["贝塞尔连线画布 · 小地图 · ⌘K · 移动端 4 标签"]
     Inspector["参数检查器 · CAS 耗时瀑布 · CSV 批量矩阵"]
   end
 
   subgraph Modes["自动探测双引擎"]
-    Browser["离线浏览器模式\nsrc/browser-engine.ts\n浏览器内存 + localStorage · 0 B 上传"]
+    Browser["离线浏览器模式\nsrc/browser-engine.ts\n浏览器内存 + localStorage · 离线预览"]
     Local["本地服务模式 (nodereel studio)\n纯 node:http REST + SSE 实时流"]
   end
 
   subgraph Core["核心执行引擎 (src/)"]
     DAG["强类型端口 DAG 调度器\nKahn + DFS 环路检测 · 并发池"]
-    CAS["SHA-256 内容寻址缓存\n0ms · $0.00 自动去重"]
+    CAS["SHA-256 内容寻址缓存\n文件摘要校验"]
     SQLite[("WASM SQLite\n.nodereel/workspace.sqlite\n6 张核心表 · 零 C++ 编译")]
-    Nodes["42 个生产级节点\n14 FFmpeg · 10 BYOK AI · 18 数据与生态"]
+    Nodes["42 个类型化节点\n14 FFmpeg · 5 BYOK · 7 演示 · 16 本地"]
   end
 
   subgraph Interfaces["自动化与 Agent 接入"]
@@ -77,11 +76,11 @@ flowchart LR
 
 ## 快速开始
 
-### 方式一：浏览器直接打开离线工作台（免安装、零上传）
+### 浏览器预览
 
-访问 **[https://xixihhhh.github.io/nodereel/](https://xixihhhh.github.io/nodereel/)**，默认已加载 **AI 短剧工业化流水线**（12 节点、16 条类型连线）。连续点击两次右上角 **`▶ 运行工作流`**，即可亲眼见证首次完整执行与第二次 **`12/12 CACHED · 0ms`** 秒级缓存命中！
+打开[离线工作台](https://xixihhhh.github.io/nodereel/)，连续两次运行默认的12节点短剧模板即可查看预览缓存。第二次可命中12个节点，模拟节省为零。
 
-### 方式二：Homebrew 一键安装（macOS / Linux）
+### Homebrew 一键安装（macOS / Linux）
 
 ```bash
 brew install xixihhhh/tap/nodereel
@@ -90,47 +89,55 @@ brew install xixihhhh/tap/nodereel
 nodereel studio --port 4180
 ```
 
-### 方式三：免全局安装直接运行 v0.1.0 官方 Release 包（Node.js >= 20）
+### 免全局安装直接运行 v0.2.0 官方 Release 包（Node.js >= 20）
 
 ```bash
 # 启动本地工作台
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel studio --port 4180
 
 # 校验并运行内置模板或自定义 .nodereel.json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ai-short-drama --dry-run
 
-# 第二次运行立即触发 100% CAS 缓存命中并查看省钱统计
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel cache stats
+# 再次运行查看预览缓存命中
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel cache stats
 
 # 执行 CSV 批量矩阵裂变
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
-> **实装调用说明**：去掉 `--dry-run` 后，音视频节点会直接调用本机 `ffmpeg`/`ffprobe`，BYOK AI 节点会自动使用你的 `OPENAI_API_KEY` / `OPENAI_BASE_URL`、`OLLAMA_HOST` 或 `MUXGATE_URL`；未配置密钥时自动回退至确定性本地模拟产物，不会误扣费。
+### 导出真实MP4和ZIP
+
+在仓库根目录放入自己的`input.mp4`，或修改[本地交付示例](./examples/local-delivery.nodereel.json)的`filePath`。导入时会读取实际媒体流。示例裁切首秒，调用ffprobe，保存`master.mp4`并将同一段视频和探测结果打进ZIP。
+
+```bash
+nodereel run examples/local-delivery.nodereel.json --json
+```
+
+在运行记录中查看`filePath`和`fileSha256`。导出位于`.nodereel/outputs/<缓存键>/`，同名的不同内容分开保存。ZIP使用STORE，单包须小于4 GiB。视频变速范围为0.25–4倍，拼接支持硬切、叠化和左划，并统一片段规格。时间线支持`30000/1001`等有理帧率，严格导出需要非空清单。
 
 ---
 
-## 42 个生产节点全景矩阵（7 大分类）
+## 42个节点的执行能力
 
 | 分类 | 数量 | 连线色标 | 节点列表 |
 | :--- | :---: | :--- | :--- |
 | **输入源** | 3 | 琥珀 `#F59E0B` | `input.text`, `input.media`, `input.csv_batch` |
-| **多模态 AI (BYOK)** | 10 | 钴蓝 `#3B82F6` | `llm.prompt`, `llm.structured_json`, `llm.script_writer`, `image.generate`, `image.edit`, `video.generate`, `tts.synthesize`, `asr.transcribe`, `vision.analyze`, `prompt.expand` |
+| **需要服务配置的BYOK** | 5 | 蓝色 | `llm.prompt`, `llm.structured_json`, `llm.script_writer`, `image.generate`, `prompt.expand` |
+| **仅供离线演示的AI节点** | 5 | 蓝色 | `image.edit`, `video.generate`, `tts.synthesize`, `asr.transcribe`, `vision.analyze` |
 | **本地视频 FFmpeg** | 9 | 朱红 `#FF4D2E` | `video.trim`, `video.concat`, `video.resize_crop`, `video.speed`, `video.burn_subtitles`, `video.overlay_pip`, `video.chroma_key`, `video.extract_audio`, `video.probe` |
-| **音频与图像** | 5 | 翠绿 `#10B981` | `audio.normalize_lufs`, `audio.mix_duck`, `audio.silence_cut`, `image.compose_grid`, `image.watermark` |
+| **本地音频与图像 FFmpeg** | 5 | 翠绿 `#10B981` | `audio.normalize_lufs`, `audio.mix_duck`, `audio.silence_cut`, `image.compose_grid`, `image.watermark` |
 | **数据与控制流** | 9 | 岩灰 `#94A3B8` | `data.json_map`, `data.template`, `data.merge_rows`, `data.filter`, `flow.branch_if`, `flow.switch`, `flow.merge`, `flow.delay`, `flow.subgraph` |
-| **生态互操作** | 4 | 鎏金 `#EAB308` | `ecosystem.shot_manifest` (v1.0), `ecosystem.cutbridge_fcpxml` (v1.10), `ecosystem.thumblab_audit`, `ecosystem.hotclip_score` |
+| **本地清单与时间线** | 2 | 金色 | `ecosystem.shot_manifest` (v1.0), `ecosystem.cutbridge_fcpxml` (v1.10) |
+| **仅供离线演示的生态节点** | 2 | 金色 | `ecosystem.thumblab_audit`, `ecosystem.hotclip_score` |
 | **产物导出** | 2 | 银白 `#CBD5E1` | `output.save_asset`, `output.zip_bundle` |
 
-### 5 套开箱即用生产模板（`templates/*.nodereel.json`）
+使用`OPENAI_API_KEY`和可选的`OPENAI_BASE_URL`，或设置`OLLAMA_HOST`。网关通过`MUXGATE_API_KEY`和`MUXGATE_BASE_URL`配置，具体模型和端点要与服务匹配。文本接口需要兼容Chat Completions，图像接口需要返回内联PNG的`b64_json`。无凭据时会生成未验证的预览。演示节点不调用对应产品，ThumbLab不返回图片分数，HotClip仅展示文本启发式示例。
 
-1. **`ai-short-drama`（AI 短剧工业化流水线）**：一句话创意 → 分镜剧本 → 关键帧生图 + 视频生成 + 配音与 `-14 LUFS` 响度标准化 → 硬字幕烧录 → `shot-manifest v1.0` + 达芬奇 `FCPXML v1.10` + ZIP 打包。
-2. **`ecommerce-batch-ads`（电商矩阵批量广告工厂）**：CSV 商品表 → 卖点模板 → 广告钩子脚本 + 棚拍主图 + 品牌水印 + ThumbLab 点击率质检 → 批量矩阵导出。
-3. **`podcast-to-vertical-reels`（长播客转竖屏爆款短视频）**：长视频 → 提取原声 → 静音气口切除 + 响度均衡 → ASR 字幕 → HotClip 爆款评分 → `9:16` 竖屏裁切与字幕烧录。
-4. **`multilingual-dub-burnin`（多语种出海配音与烧录）**：源视频 → 分离音轨 → ASR → 大模型本地化翻译 → 多语种配音 + 背景音乐避让混音 → 烧录本地化字幕。
-5. **`ab-thumbnail-cover-factory`（A/B 爆款封面工坊）**：视频标题 → 并行 A/B 双视觉扩写 → 双路生图与光影重绘 → 宫格对比图 + 多模态视觉质检 + ThumbLab 点击率条件门控。
+### 五套示例工作流
+
+`ai-short-drama`、`ecommerce-batch-ads`、`podcast-to-vertical-reels`、`multilingual-dub-burnin`和`ab-thumbnail-cover-factory`都包含演示步骤。先用`--dry-run`查看流程。真实交付时请用本机素材或已验证结果替换演示输入。缺文件、缺工具、输入未验证会阻止正式渲染或导出。
 
 ---
 
@@ -146,7 +153,7 @@ npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/n
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz",
         "nodereel",
         "mcp"
       ]

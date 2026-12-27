@@ -1,7 +1,7 @@
 {
   "name": "NodeReel — Local-First Multimodal Node Workflow OS",
   "short_name": "NodeReel",
-  "description": "60fps infinite multimodal node canvas, SQLite + SHA-256 content-addressed cache, 42+ FFmpeg/BYOK AI/batch nodes, DaVinci Resolve FCPXML, CLI & MCP server.",
+  "description": "Preview 42 typed nodes in your browser. Use local NodeReel Studio for verified FFmpeg files, ZIP exports and optional BYOK.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

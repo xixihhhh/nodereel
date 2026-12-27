@@ -1,10 +1,11 @@
-/**
- * Local Disk Artifact Writer + zero-dependency RFC-1951/PKZIP standard ZIP writer (STORE + CRC-32).
- */
-
-import { mkdirSync, writeFileSync } from "node:fs";
+/** Atomic binary delivery and streaming, dependency-free PKZIP (STORE + CRC-32). */
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import type { ArtifactWriter } from "../types/graph.js";
+import type { ArtifactContent, ArtifactWriter } from "../types/graph.js";
+import { fingerprintFile } from "./file-hash.js";
+import { probeMediaFile } from "./media-runner.js";
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -18,115 +19,166 @@ const CRC32_TABLE = (() => {
   return table;
 })();
 
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    crc = CRC32_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
+function updateCrc(crc: number, bytes: Uint8Array): number {
+  for (const byte of bytes) crc = CRC32_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+  return crc;
 }
 
-/** Builds a valid standard PKZIP archive buffer (STORE method) with zero external packages. */
-export function buildZipBuffer(
-  entries: Array<{ name: string; content: string | Uint8Array }>
-): Buffer {
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
+function safeName(filename: string): string {
+  const name = basename(filename.replace(/\\/g, "/")).replace(/[^\p{L}\p{N}._-]/gu, "_");
+  if (!name || /^\.+$/.test(name)) throw new Error("Choose a valid output filename.");
+  return name;
+}
+
+function checkZipSize(size: number): void {
+  if (size >= 0xffffffff) throw new Error("This bundle needs ZIP64. Split it into smaller archives under 4 GiB.");
+}
+
+function headers(name: Buffer, size: number, crc: number, offset: number) {
+  checkZipSize(offset + 30 + name.length + size);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0x0800, 6); // UTF-8, STORE
+  local.writeUInt16LE(33, 12); // 1980-01-01
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(size, 18);
+  local.writeUInt32LE(size, 22);
+  local.writeUInt16LE(name.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  local.copy(central, 6, 4, 30);
+  central.writeUInt32LE(offset, 42);
+  return { local, central };
+}
+
+function directory(entries: Buffer[], offset: number): Buffer {
+  const central = Buffer.concat(entries);
+  const count = entries.length / 2;
+  if (count >= 0xffff) throw new Error("Too many files for a ZIP32 archive.");
+  checkZipSize(offset + central.length + 22);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(count, 8);
+  end.writeUInt16LE(count, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([central, end]);
+}
+
+/** In-memory helper for small callers. DiskArtifactWriter streams large media below. */
+export function buildZipBuffer(entries: Array<{ name: string; content: string | Uint8Array }>): Buffer {
+  const parts: Buffer[] = [];
+  const records: Buffer[] = [];
   let offset = 0;
-
   for (const entry of entries) {
-    const safeName = entry.name.replace(/^\/+/, "").replace(/\.\./g, "_");
-    const nameBuf = Buffer.from(safeName, "utf8");
-    const dataBuf =
-      typeof entry.content === "string"
-        ? Buffer.from(entry.content, "utf8")
-        : Buffer.from(entry.content);
-    const checksum = crc32(dataBuf);
-
-    // Local file header (30 bytes + name)
-    const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(0x04034b50, 0); // local header signature
-    localHeader.writeUInt16LE(20, 4); // version needed
-    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 flag
-    localHeader.writeUInt16LE(0, 8); // method 0 = STORE
-    localHeader.writeUInt16LE(0, 10); // mod time
-    localHeader.writeUInt16LE(0, 12); // mod date
-    localHeader.writeUInt32LE(checksum, 14);
-    localHeader.writeUInt32LE(dataBuf.length, 18);
-    localHeader.writeUInt32LE(dataBuf.length, 22);
-    localHeader.writeUInt16LE(nameBuf.length, 26);
-    localHeader.writeUInt16LE(0, 28); // extra length
-
-    localParts.push(localHeader, nameBuf, dataBuf);
-
-    // Central directory header (46 bytes + name)
-    const centralHeader = Buffer.alloc(46);
-    centralHeader.writeUInt32LE(0x02014b50, 0);
-    centralHeader.writeUInt16LE(20, 4); // version made by
-    centralHeader.writeUInt16LE(20, 6); // version needed
-    centralHeader.writeUInt16LE(0x0800, 8); // UTF-8 flag
-    centralHeader.writeUInt16LE(0, 10); // STORE
-    centralHeader.writeUInt16LE(0, 12);
-    centralHeader.writeUInt16LE(0, 14);
-    centralHeader.writeUInt32LE(checksum, 16);
-    centralHeader.writeUInt32LE(dataBuf.length, 20);
-    centralHeader.writeUInt32LE(dataBuf.length, 24);
-    centralHeader.writeUInt16LE(nameBuf.length, 28);
-    centralHeader.writeUInt16LE(0, 30);
-    centralHeader.writeUInt16LE(0, 32);
-    centralHeader.writeUInt16LE(0, 34);
-    centralHeader.writeUInt16LE(0, 36);
-    centralHeader.writeUInt32LE(0, 38);
-    centralHeader.writeUInt32LE(offset, 42);
-
-    centralParts.push(centralHeader, nameBuf);
-    offset += localHeader.length + nameBuf.length + dataBuf.length;
+    const name = Buffer.from(safeName(entry.name));
+    const data = Buffer.from(entry.content);
+    const crc = (updateCrc(0xffffffff, data) ^ 0xffffffff) >>> 0;
+    const { local, central } = headers(name, data.length, crc, offset);
+    parts.push(local, name, data);
+    records.push(central, name);
+    offset += local.length + name.length + data.length;
   }
+  return Buffer.concat([...parts, directory(records, offset)]);
+}
 
-  const centralBuf = Buffer.concat(centralParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0); // EOCD signature
-  eocd.writeUInt16LE(0, 4);
-  eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  eocd.writeUInt16LE(0, 20);
+async function writeBytes(file: FileHandle, position: number, data: Uint8Array) {
+  let written = 0;
+  while (written < data.byteLength) {
+    const { bytesWritten } = await file.write(data, written, data.byteLength - written, position + written);
+    if (!bytesWritten) throw new Error("Could not finish writing the file.");
+    written += bytesWritten;
+  }
+}
 
-  return Buffer.concat([...localParts, centralBuf, eocd]);
+async function copyContent(file: FileHandle, start: number, content: ArtifactContent, zip: boolean, signal?: AbortSignal) {
+  let size = 0;
+  let crc = 0xffffffff;
+  const reference = typeof content === "string" || content instanceof Uint8Array ? undefined : content;
+  const hash = reference?.fileSha256 ? createHash("sha256") : undefined;
+  const chunks = typeof content === "string" || content instanceof Uint8Array
+    ? [Buffer.from(content)]
+    : createReadStream(content.filePath);
+  for await (const chunk of chunks) {
+    signal?.throwIfAborted();
+    if (zip) {
+      checkZipSize(start + size + chunk.length);
+      crc = updateCrc(crc, chunk);
+    }
+    hash?.update(chunk);
+    await writeBytes(file, start + size, chunk);
+    size += chunk.length;
+  }
+  if (hash && hash.digest("hex") !== reference?.fileSha256) {
+    throw new Error("The source changed during export. Run the workflow again.");
+  }
+  return { size, crc: (crc ^ 0xffffffff) >>> 0 };
 }
 
 export class DiskArtifactWriter implements ArtifactWriter {
   public readonly outputsDir: string;
+  readonly fingerprintFile = fingerprintFile;
 
   constructor(workspaceDir: string) {
     this.outputsDir = join(resolve(workspaceDir), "outputs");
   }
 
-  async saveAsset(
-    filename: string,
-    data: string | Uint8Array,
-    _mimeType: string
-  ): Promise<{ filePath: string; byteSize: number }> {
-    mkdirSync(this.outputsDir, { recursive: true });
-    const safeName = basename(filename).replace(/[^a-zA-Z0-9._-]/g, "_") || "artifact.bin";
-    const filePath = join(this.outputsDir, safeName);
-    const buf = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
-    writeFileSync(filePath, buf);
-    return { filePath, byteSize: buf.length };
+  private async publish(filename: string, scope: string | undefined, write: (file: FileHandle) => Promise<void>, signal?: AbortSignal, verifyPng = false) {
+    signal?.throwIfAborted();
+    const folder = scope ? join(this.outputsDir, safeName(scope)) : this.outputsDir;
+    await mkdir(folder, { recursive: true });
+    const filePath = join(folder, safeName(filename));
+    const temp = join(folder, `.${randomUUID()}.part`);
+    try {
+      const file = await open(temp, "wx");
+      try {
+        await write(file);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      if (verifyPng) {
+        const probe = await probeMediaFile(temp, signal);
+        if (probe.codec !== "png" || !probe.width || !probe.height) throw new Error("The provider returned invalid PNG data.");
+      }
+      const byteSize = (await stat(temp)).size;
+      signal?.throwIfAborted();
+      await rename(temp, filePath);
+      return { filePath, byteSize };
+    } finally {
+      await rm(temp, { force: true });
+    }
   }
 
-  async createZipBundle(
-    bundleName: string,
-    entries: Array<{ name: string; content: string | Uint8Array }>
-  ): Promise<{ filePath: string; byteSize: number; entryCount: number }> {
-    mkdirSync(this.outputsDir, { recursive: true });
-    const safeName = basename(bundleName).replace(/[^a-zA-Z0-9._-]/g, "_") || "deliverable.zip";
-    const finalName = safeName.endsWith(".zip") ? safeName : `${safeName}.zip`;
-    const filePath = join(this.outputsDir, finalName);
-    const zipBuf = buildZipBuffer(entries);
-    writeFileSync(filePath, zipBuf);
-    return { filePath, byteSize: zipBuf.length, entryCount: entries.length };
+  async saveAsset(filename: string, data: ArtifactContent, mimeType: string, scope?: string, signal?: AbortSignal) {
+    if (typeof data === "string" && (/^(audio|video|image)\//.test(mimeType) ||
+        /\.(mp4|mov|webm|wav|mp3|m4a|png|jpe?g|zip)$/i.test(filename))) {
+      throw new Error("A binary file is required for this media format.");
+    }
+    return this.publish(filename, scope, async (file) => {
+      await copyContent(file, 0, data, false, signal);
+    }, signal, data instanceof Uint8Array && mimeType === "image/png");
+  }
+
+  async createZipBundle(bundleName: string, entries: Array<{ name: string; content: ArtifactContent }>, scope?: string, signal?: AbortSignal) {
+    const filename = /\.zip$/i.test(bundleName) ? bundleName : `${bundleName}.zip`;
+    const result = await this.publish(filename, scope, async (file) => {
+      const records: Buffer[] = [];
+      let offset = 0;
+      for (const entry of entries) {
+        const name = Buffer.from(safeName(entry.name));
+        // Reserve the local header, then seek back to fill in the measured CRC and size.
+        const start = offset + 30 + name.length;
+        const { size, crc } = await copyContent(file, start, entry.content, true, signal);
+        const { local, central } = headers(name, size, crc, offset);
+        await writeBytes(file, offset, Buffer.concat([local, name]));
+        records.push(central, name);
+        offset = start + size;
+      }
+      await writeBytes(file, offset, directory(records, offset));
+    }, signal);
+    return { ...result, entryCount: entries.length };
   }
 }

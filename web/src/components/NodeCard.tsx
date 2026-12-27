@@ -91,8 +91,14 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
       if (runtimeRecord.status === "running") {
         return <span className="nr-status-chip running">RUNNING</span>;
       }
+      if (runtimeRecord.status === "failed") {
+        return <span title={runtimeRecord.error} className="nr-status-chip failed">{locale === "zh" ? "失败" : "ERROR"}</span>;
+      }
+      if (!runtimeRecord.verified && ["completed", "cached"].includes(runtimeRecord.status)) {
+        return <span className="nr-status-chip preview">{locale === "zh" ? "预览" : "PREVIEW"}{runtimeRecord.cacheHit ? " · CAS" : ""}</span>;
+      }
       if (runtimeRecord.cacheHit || runtimeRecord.status === "cached") {
-        return <span className="nr-status-chip cached">CACHED · 0ms</span>;
+        return <span className="nr-status-chip cached">CACHED</span>;
       }
       if (runtimeRecord.status === "completed") {
         return (
@@ -100,9 +106,6 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
             DONE · {runtimeRecord.durationMs}ms
           </span>
         );
-      }
-      if (runtimeRecord.status === "failed") {
-        return <span className="nr-status-chip failed">ERROR</span>;
       }
       if (runtimeRecord.status === "skipped") {
         return <span className="nr-status-chip skipped">SKIP</span>;

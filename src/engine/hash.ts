@@ -3,6 +3,8 @@
  * 100% browser-safe & Node-identical (zero `node:crypto` dependency).
  */
 
+import type { FileHasher } from "../types/graph.js";
+
 const SHA256_K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -141,6 +143,9 @@ export interface CasKeyInput {
   normalizedParams: Record<string, unknown>;
   upstreamArtifactHashes: Record<string, string | string[]>;
   modeTag?: string;
+  executionMode?: "real" | "simulated";
+  sourceSha256?: string;
+  providerScope?: string;
 }
 
 export function computeCasKey(input: CasKeyInput): string {
@@ -151,6 +156,28 @@ export function computeCasKey(input: CasKeyInput): string {
       normalizedParams: input.normalizedParams,
       upstreamArtifactHashes: input.upstreamArtifactHashes,
       modeTag: input.modeTag ?? "default",
+      executionMode: input.executionMode,
+      sourceSha256: input.sourceSha256,
+      providerScope: input.providerScope,
     })
   );
+}
+/** Validate every materialized file, including secondary output ports and batch receipts. */
+export async function verifyStoredFiles(
+  outputs: Array<{ filePath?: string; fileSha256?: string }>,
+  fingerprint?: FileHasher
+): Promise<boolean> {
+  const checked = new Map<string, string>();
+  for (const output of outputs) {
+    if (!output.filePath) continue;
+    if (!fingerprint || !output.fileSha256) return false;
+    try {
+      const digest = checked.get(output.filePath) ?? (await fingerprint(output.filePath)).sha256;
+      if (digest !== output.fileSha256) return false;
+      checked.set(output.filePath, digest);
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }

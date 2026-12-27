@@ -4,6 +4,7 @@
  * Only invokes live HTTP endpoints when credentials exist and caller is NOT in dry-run mode.
  */
 
+import { sha256Hex } from "./hash.js";
 import type { AiClient, AiRequest, AiResponse } from "../types/graph.js";
 
 export interface ByokAiClientConfig {
@@ -13,6 +14,10 @@ export interface ByokAiClientConfig {
   muxgateBaseUrl?: string;
   ollamaBaseUrl?: string;
   timeoutMs?: number;
+}
+
+function reportedCost(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 export class ByokAiClient implements AiClient {
@@ -27,7 +32,7 @@ export class ByokAiClient implements AiClient {
         process.env.OPENAI_BASE_URL ??
         "https://api.openai.com/v1",
       muxgateApiKey: config.muxgateApiKey ?? process.env.MUXGATE_API_KEY,
-      muxgateBaseUrl: config.muxgateBaseUrl ?? process.env.MUXGATE_BASE_URL ?? "http://127.0.0.1:4100/v1",
+      muxgateBaseUrl: config.muxgateBaseUrl ?? process.env.MUXGATE_BASE_URL ?? "http://127.0.0.1:8787/v1",
       ollamaBaseUrl: config.ollamaBaseUrl ?? process.env.OLLAMA_HOST,
       timeoutMs: config.timeoutMs ?? 45_000,
     };
@@ -43,6 +48,11 @@ export class ByokAiClient implements AiClient {
     return Boolean(this.cfg.openaiApiKey);
   }
 
+  cacheScope(provider: string): string {
+    const endpoint = this.resolveEndpoint(provider);
+    return endpoint ? sha256Hex(`${provider}:${endpoint.baseUrl}`) : "offline";
+  }
+
   private resolveEndpoint(provider: string): { baseUrl: string; apiKey?: string } | null {
     if (provider === "ollama") {
       if (!this.cfg.ollamaBaseUrl) return null;
@@ -52,7 +62,7 @@ export class ByokAiClient implements AiClient {
     if (provider === "muxgate") {
       if (!this.cfg.muxgateApiKey) return null;
       return {
-        baseUrl: (this.cfg.muxgateBaseUrl ?? "http://127.0.0.1:4100/v1").replace(/\/+$/, ""),
+        baseUrl: (this.cfg.muxgateBaseUrl ?? "http://127.0.0.1:8787/v1").replace(/\/+$/, ""),
         apiKey: this.cfg.muxgateApiKey,
       };
     }
@@ -76,11 +86,14 @@ export class ByokAiClient implements AiClient {
       headers.Authorization = `Bearer ${endpoint.apiKey}`;
     }
 
+    req.signal?.throwIfAborted();
     const controller = new AbortController();
+    const cancel = () => controller.abort(req.signal?.reason);
+    req.signal?.addEventListener("abort", cancel, { once: true });
     const timer = setTimeout(() => controller.abort(), this.cfg.timeoutMs ?? 45_000);
 
     try {
-      if (req.kind === "chat" || req.kind === "structured_json" || req.kind === "vision") {
+      if (req.kind === "chat" || req.kind === "structured_json") {
         const body: Record<string, unknown> = {
           model,
           messages: [
@@ -99,20 +112,22 @@ export class ByokAiClient implements AiClient {
           signal: controller.signal,
         });
         if (!res.ok) {
-          throw new Error(`BYOK ${provider} HTTP ${res.status}: ${await res.text()}`);
+          throw new Error(`BYOK ${provider} request failed (HTTP ${res.status}).`);
         }
         const data = (await res.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
-          usage?: { total_tokens?: number };
+          usage?: { total_tokens?: number; cost_usd?: number };
+          cost_usd?: number;
         };
         const content = data.choices?.[0]?.message?.content ?? "";
-        const tokens = data.usage?.total_tokens ?? 400;
+        if (typeof content !== "string" || !content.trim()) throw new Error("The model returned no text.");
+        const tokens = data.usage?.total_tokens;
         let parsedJson: unknown;
         if (req.kind === "structured_json") {
           try {
             parsedJson = JSON.parse(content);
           } catch {
-            parsedJson = { raw: content };
+            throw new Error("The model did not return valid JSON.");
           }
         }
         return {
@@ -122,7 +137,7 @@ export class ByokAiClient implements AiClient {
           text: content,
           json: parsedJson,
           tokensUsed: tokens,
-          costUsd: Number((tokens * 0.000002).toFixed(6)),
+          costUsd: reportedCost(data.cost_usd ?? data.usage?.cost_usd),
         };
       }
 
@@ -140,18 +155,25 @@ export class ByokAiClient implements AiClient {
         if (!res.ok) {
           throw new Error(`BYOK ${provider} image HTTP ${res.status}`);
         }
-        const data = (await res.json()) as { data?: Array<{ url?: string }> };
+        const data = (await res.json()) as {
+          data?: Array<{ url?: string; b64_json?: string }>;
+          cost_usd?: number;
+          usage?: { cost_usd?: number };
+        };
+        const encoded = data.data?.[0]?.b64_json;
         return {
           live: true,
           provider,
           model,
           mediaUrl: data.data?.[0]?.url,
-          costUsd: 0.04,
+          imageBytes: encoded ? Buffer.from(encoded, "base64") : undefined,
+          costUsd: reportedCost(data.cost_usd ?? data.usage?.cost_usd),
         };
       }
 
       return null;
     } finally {
+      req.signal?.removeEventListener("abort", cancel);
       clearTimeout(timer);
     }
   }

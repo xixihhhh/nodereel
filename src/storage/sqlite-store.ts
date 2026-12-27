@@ -12,7 +12,7 @@
  *   6. batch_runs
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
@@ -145,10 +145,48 @@ CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cas_last_accessed ON cas_artifacts(last_accessed_at ASC);
 `;
 
+// sql.js exports a complete database image. Share one live image inside this process,
+// and refuse concurrent writers in other processes instead of overwriting their work.
+interface OpenWorkspace { db: Database; refs: number; lock: string }
+const workspaces = new Map<string, OpenWorkspace>();
+
+function acquireWriter(path: string): string {
+  const lock = path + ".lock";
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    const owner = Number(readFileSync(lock, "utf8"));
+    if (Number.isSafeInteger(owner) && owner > 0) {
+      try {
+        process.kill(owner, 0);
+      } catch (probe) {
+        if ((probe as NodeJS.ErrnoException).code === "ESRCH") {
+          // Only one contender may recover an abandoned writer. Recheck ownership under the guard.
+          const guard = lock + ".recover";
+          writeFileSync(guard, "", { flag: "wx" });
+          try {
+            if (readFileSync(lock, "utf8") === String(owner)) {
+              rmSync(lock);
+              writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+              return lock;
+            }
+          } finally {
+            rmSync(guard, { force: true });
+          }
+        }
+      }
+    }
+    throw new Error("This workspace is open in another process. Close it or choose a different --workspace.");
+  }
+  return lock;
+}
+
 export class SqliteWorkspaceStore {
   public readonly dbPath: string;
   private db!: Database;
   private initialized = false;
+  private canonicalPath = "";
 
   constructor(workspaceDir: string) {
     const resolvedDir = resolve(workspaceDir);
@@ -159,21 +197,45 @@ export class SqliteWorkspaceStore {
     if (this.initialized) return;
     mkdirSync(dirname(this.dbPath), { recursive: true });
     const SQL = await getSqlJs();
-    if (existsSync(this.dbPath)) {
-      const buf = readFileSync(this.dbPath);
-      this.db = new SQL.Database(buf);
-    } else {
-      this.db = new SQL.Database();
+    if (this.initialized) return;
+    this.canonicalPath = join(realpathSync(dirname(this.dbPath)), "workspace.sqlite");
+    const shared = workspaces.get(this.canonicalPath);
+    if (shared) {
+      this.db = shared.db;
+      shared.refs++;
+      this.initialized = true;
+      return;
     }
-    this.db.run(SCHEMA_SQL);
-    // Ensure default project exists
-    const now = new Date().toISOString();
-    this.db.run(
-      `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-      ["default", "Default Workspace", "Local NodeReel studio workspace", now, now]
-    );
-    this.initialized = true;
-    this.persist();
+    const lock = acquireWriter(this.canonicalPath);
+    try {
+      if (existsSync(this.dbPath)) {
+        const buf = readFileSync(this.dbPath);
+        this.db = new SQL.Database(buf);
+      } else {
+        this.db = new SQL.Database();
+      }
+      this.db.run(SCHEMA_SQL);
+      // v0.1 receipts do not prove execution or charges. Preserve history as unverified.
+      const columns = this.db.exec("PRAGMA table_info(node_runs)")[0]!.values.map((row) => row[1]);
+      if (!columns.includes("execution_mode")) {
+        this.db.run("ALTER TABLE node_runs ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'simulated'");
+        this.db.run("ALTER TABLE node_runs ADD COLUMN verified INTEGER NOT NULL DEFAULT 0");
+      }
+      // Ensure default project exists
+      const now = new Date().toISOString();
+      this.db.run(
+        `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+        ["default", "Default Workspace", "Local NodeReel studio workspace", now, now]
+      );
+      this.initialized = true;
+      this.persist();
+      workspaces.set(this.canonicalPath, { db: this.db, refs: 1, lock });
+    } catch (error) {
+      this.initialized = false;
+      this.db?.close();
+      rmSync(lock, { force: true });
+      throw error;
+    }
   }
 
   private ensureInit(): void {
@@ -193,10 +255,16 @@ export class SqliteWorkspaceStore {
   }
 
   close(): void {
-    if (this.initialized && this.db) {
-      this.persist();
-      this.db.close();
-      this.initialized = false;
+    if (!this.initialized) return;
+    this.initialized = false;
+    const shared = workspaces.get(this.canonicalPath);
+    if (shared && --shared.refs === 0) {
+      workspaces.delete(this.canonicalPath);
+      try {
+        shared.db.close();
+      } finally {
+        rmSync(shared.lock, { force: true });
+      }
     }
   }
 
@@ -346,7 +414,7 @@ export class SqliteWorkspaceStore {
         run.costUsd,
         run.costSavedUsd,
         run.error ?? null,
-        JSON.stringify({ totalNodes: run.totalNodes }),
+        JSON.stringify({ totalNodes: run.totalNodes, verified: run.verified }),
       ]
     );
 
@@ -355,8 +423,9 @@ export class SqliteWorkspaceStore {
       this.db.run(
         `INSERT INTO node_runs
           (id, run_id, node_id, node_type, node_label, status, cache_hit, cache_key, started_at,
-           finished_at, duration_ms, cost_usd, cost_saved_usd, attempts, output_json, preview_json, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           finished_at, duration_ms, cost_usd, cost_saved_usd, attempts, output_json, preview_json, error,
+           execution_mode, verified)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           nr.id,
           run.id,
@@ -375,6 +444,8 @@ export class SqliteWorkspaceStore {
           nr.outputs ? JSON.stringify(nr.outputs) : null,
           nr.preview ? JSON.stringify(nr.preview) : null,
           nr.error ?? null,
+          nr.executionMode,
+          nr.verified ? 1 : 0,
         ]
       );
     }
@@ -418,13 +489,15 @@ export class SqliteWorkspaceStore {
       nodeType: String(nr.node_type),
       nodeLabel: String(nr.node_label ?? ""),
       status: String(nr.status) as NodeRunRecord["status"],
+      executionMode: (nr.cache_hit ? "cached" : nr.execution_mode) as NodeRunRecord["executionMode"],
+      verified: Number(nr.verified) === 1,
       cacheHit: Number(nr.cache_hit) === 1,
       cacheKey: String(nr.cache_key ?? ""),
       startedAt: String(nr.started_at),
       finishedAt: nr.finished_at ? String(nr.finished_at) : undefined,
       durationMs: Number(nr.duration_ms ?? 0),
-      costUsd: Number(nr.cost_usd ?? 0),
-      costSavedUsd: Number(nr.cost_saved_usd ?? 0),
+      costUsd: nr.verified ? Number(nr.cost_usd ?? 0) : 0,
+      costSavedUsd: nr.verified ? Number(nr.cost_saved_usd ?? 0) : 0,
       attempts: Number(nr.attempts ?? 0),
       outputs: nr.output_json ? JSON.parse(String(nr.output_json)) : undefined,
       preview: nr.preview_json ? JSON.parse(String(nr.preview_json)) : undefined,
@@ -438,6 +511,7 @@ export class SqliteWorkspaceStore {
       status: String(row.status) as RunRecord["status"],
       mode: (String(row.mode || "local") as "local" | "browser"),
       dryRun: Number(row.dry_run) === 1,
+      verified: JSON.parse(String(row.summary_json ?? "{}")).verified === true,
       fromNodeId: row.from_node_id ? String(row.from_node_id) : undefined,
       startedAt: String(row.started_at),
       finishedAt: row.finished_at ? String(row.finished_at) : undefined,
@@ -445,8 +519,8 @@ export class SqliteWorkspaceStore {
       totalNodes: Number(row.total_nodes ?? 0),
       cacheHits: Number(row.cache_hits ?? 0),
       cacheMisses: Number(row.cache_misses ?? 0),
-      costUsd: Number(row.cost_usd ?? 0),
-      costSavedUsd: Number(row.cost_saved_usd ?? 0),
+      costUsd: Number(nodeRuns.reduce((sum, n) => sum + n.costUsd, 0).toFixed(6)),
+      costSavedUsd: Number(nodeRuns.reduce((sum, n) => sum + n.costSavedUsd, 0).toFixed(6)),
       error: row.error ? String(row.error) : undefined,
       nodeRuns,
     };
@@ -468,7 +542,7 @@ export class SqliteWorkspaceStore {
         entry.mimeType,
         entry.byteSize,
         entry.filePath ?? null,
-        JSON.stringify({ outputs: entry.outputs }),
+        JSON.stringify({ outputs: entry.outputs, executionMode: entry.executionMode, verified: entry.verified }),
         entry.costUsd,
         entry.hitCount,
         entry.createdAt,
@@ -538,7 +612,9 @@ export class SqliteWorkspaceStore {
       byteSize: Number(row.byte_size ?? 0),
       filePath: row.file_path ? String(row.file_path) : undefined,
       outputs: meta.outputs ?? {},
-      costUsd: Number(row.cost_usd ?? 0),
+      executionMode: meta.executionMode,
+      verified: meta.verified === true,
+      costUsd: meta.verified && meta.executionMode === "real" ? Number(row.cost_usd ?? 0) : 0,
       hitCount: Number(row.hit_count ?? 0),
       createdAt: String(row.created_at),
       lastAccessedAt: String(row.last_accessed_at),
@@ -550,7 +626,7 @@ export class SqliteWorkspaceStore {
     const artifacts = this.listCasArtifacts();
     const runTotals = this.queryOne<{ hits: number; misses: number; saved: number }>(
       `SELECT COALESCE(SUM(cache_hits), 0) AS hits, COALESCE(SUM(cache_misses), 0) AS misses,
-              COALESCE(SUM(cost_saved_usd), 0) AS saved FROM runs`
+              (SELECT COALESCE(SUM(cost_saved_usd), 0) FROM node_runs WHERE verified = 1) AS saved FROM runs`
     );
 
     let totalBytes = 0;

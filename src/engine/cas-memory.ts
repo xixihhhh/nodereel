@@ -3,7 +3,7 @@
  * Tracks cache hits/misses, byte footprint, per-node breakdown, and cumulative USD saved.
  */
 
-import type { ArtifactValue, CacheStats, CasArtifactEntry } from "../types/graph.js";
+import type { ArtifactValue, CacheStats, CasArtifactEntry, FileHasher } from "../types/graph.js";
 
 export interface PruneOptions {
   maxAgeDays?: number;
@@ -18,11 +18,14 @@ export interface PruneResult {
   remainingBytes: number;
 }
 
+export type CacheValidator = (entry: CasArtifactEntry) => boolean | Promise<boolean>;
+
 export interface CasStore {
+  fingerprintFile?: FileHasher;
   get(hash: string): Promise<CasArtifactEntry | null>;
   set(entry: Omit<CasArtifactEntry, "hitCount" | "createdAt" | "lastAccessedAt">): Promise<CasArtifactEntry>;
   has(hash: string): Promise<boolean>;
-  recordHit(hash: string): Promise<CasArtifactEntry | null>;
+  recordHit(hash: string, validate?: CacheValidator): Promise<CasArtifactEntry | null>;
   recordMiss(): Promise<void>;
   delete(hash: string): Promise<boolean>;
   list(): Promise<CasArtifactEntry[]>;
@@ -41,7 +44,9 @@ export interface MemoryCasSnapshot {
 export function estimateOutputsByteSize(outputs: Record<string, ArtifactValue>): number {
   let total = 0;
   for (const val of Object.values(outputs)) {
-    total += val.byteSize > 0 ? val.byteSize : JSON.stringify(val).length;
+    total += val.verified && val.filePath
+      ? val.byteSize
+      : new TextEncoder().encode(JSON.stringify(val)).length;
   }
   return total;
 }
@@ -68,6 +73,7 @@ export class MemoryCasStore implements CasStore {
     const existing = this.entries.get(input.hash);
     const entry: CasArtifactEntry = {
       ...input,
+      costUsd: input.verified && input.executionMode === "real" ? input.costUsd : 0,
       outputs: structuredClone(input.outputs),
       hitCount: existing?.hitCount ?? 0,
       createdAt: existing?.createdAt ?? now,
@@ -77,9 +83,9 @@ export class MemoryCasStore implements CasStore {
     return structuredClone(entry);
   }
 
-  async recordHit(hash: string): Promise<CasArtifactEntry | null> {
+  async recordHit(hash: string, validate?: CacheValidator): Promise<CasArtifactEntry | null> {
     const entry = this.entries.get(hash);
-    if (!entry) return null;
+    if (!entry || (validate && !(await validate(entry)))) return null;
     entry.hitCount += 1;
     entry.lastAccessedAt = new Date().toISOString();
     this.totalHits += 1;
@@ -200,10 +206,16 @@ export class MemoryCasStore implements CasStore {
   importSnapshot(snapshot: MemoryCasSnapshot): void {
     this.entries.clear();
     for (const entry of snapshot.entries ?? []) {
-      this.entries.set(entry.hash, structuredClone(entry));
+      if (!entry.executionMode) continue;
+      this.entries.set(entry.hash, {
+        ...structuredClone(entry),
+        costUsd: entry.executionMode === "real" && entry.verified ? entry.costUsd : 0,
+      });
     }
     this.totalHits = snapshot.totalHits ?? 0;
     this.totalMisses = snapshot.totalMisses ?? 0;
-    this.cumulativeCostSavedUsd = snapshot.cumulativeCostSavedUsd ?? 0;
+    this.cumulativeCostSavedUsd = snapshot.entries?.every((e) => e.executionMode)
+      ? snapshot.cumulativeCostSavedUsd ?? 0
+      : 0;
   }
 }

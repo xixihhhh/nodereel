@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 import type {
   BatchMatrixRecord,
   CacheStats,
-  RunEvent,
   RunRecord,
   WorkflowDocument,
 } from "../types/graph.js";
@@ -104,7 +103,6 @@ export class NodeReelWorkspace {
     > = {}
   ): Promise<RunRecord> {
     await this.init();
-    const events: RunEvent[] = [];
     const run = await executeWorkflow(workflow, {
       ...options,
       cas: this.cas,
@@ -112,10 +110,6 @@ export class NodeReelWorkspace {
       mediaExecutor: this.mediaExecutor,
       aiClient: this.aiClient,
       artifactWriter: this.artifactWriter,
-      onEvent: (ev) => {
-        events.push(ev);
-        options.onEvent?.(ev);
-      },
     });
     this.sqlite.saveRun(run);
     return run;
@@ -136,6 +130,14 @@ export class NodeReelWorkspace {
     const batch = await runBatchMatrix(workflow, {
       ...options,
       previousBatch,
+      onRunDone: (run) => {
+        this.sqlite.saveRun(run);
+        options.onRunDone?.(run);
+      },
+      onJobDone: (job, progress) => {
+        this.sqlite.saveBatchRun(progress);
+        options.onJobDone?.(job, progress);
+      },
       cas: this.cas,
       mode: "local",
       mediaExecutor: this.mediaExecutor,

@@ -209,7 +209,7 @@ describe("Data & Control Flow Nodes", () => {
 });
 
 describe("Ecosystem Scoring Nodes", () => {
-  it("ecosystem.thumblab_audit penalizes overly verbose cover headlines", async () => {
+  it("ecosystem.thumblab_audit reports headline length without a fabricated image score", async () => {
     const makeCoverWf = (headline: string): WorkflowDocument => ({
       id: "thumb-audit",
       name: "Thumb Audit",
@@ -230,9 +230,10 @@ describe("Ecosystem Scoring Nodes", () => {
     const longRun = await executeWorkflow(
       makeCoverWf("This Is A Way Too Long YouTube Thumbnail Headline That Nobody Can Read On Mobile")
     );
-    const shortScore = (shortRun.nodeRuns.find((n) => n.nodeId === "aud")?.outputs?.audit?.data as { score: number }).score;
-    const longScore = (longRun.nodeRuns.find((n) => n.nodeId === "aud")?.outputs?.audit?.data as { score: number }).score;
-    expect(shortScore).toBeGreaterThan(longScore);
+    const short = shortRun.nodeRuns.find((n) => n.nodeId === "aud")!.outputs!.audit!.data;
+    const long = longRun.nodeRuns.find((n) => n.nodeId === "aud")!.outputs!.audit!.data;
+    expect(short).toMatchObject({ demoOnly: true, score: null, checks: { headlineWordCount: 3 }, recommendations: [] });
+    expect(long).toMatchObject({ demoOnly: true, score: null, recommendations: [expect.any(String)] });
   });
 
   it("ecosystem.hotclip_score boosts clips with strong opening hook signals", async () => {

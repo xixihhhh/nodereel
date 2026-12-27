@@ -83,8 +83,8 @@ export const NODE_CATEGORIES: readonly NodeCategoryMeta[] = [
   },
   {
     id: "ai",
-    labelEn: "Multimodal AI",
-    labelZh: "多模态 AI (BYOK)",
+    labelEn: "AI and previews",
+    labelZh: "多模态 AI 与预览",
     descriptionEn: "BYOK OpenAI-compatible, Ollama, and MuxGate multimodal nodes",
     descriptionZh: "自带密钥 OpenAI 兼容 / Ollama / MuxGate 多模态生成节点",
     accentColor: "#3B82F6",
@@ -207,6 +207,10 @@ export interface ArtifactValue {
   filePath?: string;
   byteSize: number;
   hash?: string;
+  /** Digest of the actual bytes, separate from the operation/port hash. */
+  fileSha256?: string;
+  executionMode?: ExecutionMode;
+  verified?: boolean;
   preview: ArtifactPreview;
   metadata?: Record<string, unknown>;
 }
@@ -287,7 +291,14 @@ export interface ValidationResult {
 export type RunStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type NodeRunStatus = "pending" | "running" | "cached" | "completed" | "failed" | "skipped";
 
-export interface NodeRunRecord {
+export type ExecutionMode = "real" | "simulated" | "cached";
+export type NodeCapability = "local" | "media" | "byok" | "demo";
+export interface ExecutionReceipt {
+  executionMode: ExecutionMode;
+  verified: boolean;
+}
+
+export interface NodeRunRecord extends ExecutionReceipt {
   id: string;
   runId: string;
   nodeId: string;
@@ -312,6 +323,7 @@ export interface RunRecord {
   workflowId: string;
   workflowName: string;
   status: RunStatus;
+  verified: boolean;
   mode: "local" | "browser";
   dryRun: boolean;
   fromNodeId?: string;
@@ -340,6 +352,8 @@ export type RunEvent =
     }
   | {
       type: "node:start";
+      executionMode: ExecutionMode;
+      verified: boolean;
       runId: string;
       nodeId: string;
       nodeType: string;
@@ -349,6 +363,8 @@ export type RunEvent =
     }
   | {
       type: "node:cache_hit";
+      executionMode: ExecutionMode;
+      verified: boolean;
       runId: string;
       nodeId: string;
       nodeType: string;
@@ -368,6 +384,8 @@ export type RunEvent =
     }
   | {
       type: "node:done";
+      executionMode: ExecutionMode;
+      verified: boolean;
       runId: string;
       nodeId: string;
       nodeType: string;
@@ -380,6 +398,8 @@ export type RunEvent =
     }
   | {
       type: "node:skipped";
+      executionMode: ExecutionMode;
+      verified: boolean;
       runId: string;
       nodeId: string;
       nodeType: string;
@@ -388,6 +408,8 @@ export type RunEvent =
     }
   | {
       type: "node:error";
+      executionMode: ExecutionMode;
+      verified: boolean;
       runId: string;
       nodeId: string;
       nodeType: string;
@@ -397,6 +419,7 @@ export type RunEvent =
     }
   | {
       type: "run:done";
+      verified: boolean;
       runId: string;
       status: RunStatus;
       durationMs: number;
@@ -409,6 +432,8 @@ export type RunEvent =
     };
 
 export interface CasArtifactEntry {
+  executionMode?: "real" | "simulated";
+  verified?: boolean;
   hash: string;
   nodeType: string;
   nodeVersion: string;
@@ -436,6 +461,10 @@ export interface CacheStats {
 }
 
 export interface BatchMatrixJobResult {
+  /** Stable across row reordering. Older records without a digest are rerun. */
+  inputHash?: string;
+  verified?: boolean;
+  files?: Array<{ filePath: string; fileSha256: string }>;
   jobKey: string;
   rowIndex: number;
   variantId: string;
@@ -472,6 +501,7 @@ export interface BatchMatrixRecord {
 }
 
 export interface MediaOperationRequest {
+  signal?: AbortSignal;
   operation:
     | "video.trim"
     | "video.concat"
@@ -508,12 +538,34 @@ export interface MediaOperationResult {
   metadata?: Record<string, unknown>;
 }
 
+export interface FileFingerprint {
+  sha256: string;
+  byteSize: number;
+}
+export type FileHasher = (path: string) => Promise<FileFingerprint>;
+
+export interface SourceInfo {
+  kind: "video" | "audio" | "image";
+  mimeType: string;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  fps?: number;
+  codec?: string;
+  hasAudio: boolean;
+  byteSize: number;
+  filePath: string;
+}
+
 export interface MediaExecutor {
+  fingerprintFile?: FileHasher;
+  inspectSource?(filePath: string, signal?: AbortSignal): Promise<SourceInfo>;
   isAvailable(): Promise<boolean>;
   execute(req: MediaOperationRequest): Promise<MediaOperationResult | null>;
 }
 
 export interface AiRequest {
+  signal?: AbortSignal;
   kind:
     | "chat"
     | "structured_json"
@@ -537,23 +589,30 @@ export interface AiResponse {
   text?: string;
   json?: unknown;
   mediaUrl?: string;
+  imageBytes?: Uint8Array;
   costUsd: number;
   tokensUsed?: number;
 }
 
 export interface AiClient {
+  /** Non-secret identity for separating provider backends. */
+  cacheScope?(provider: string): string;
   hasLiveCredentials(provider?: string): boolean;
   invoke(req: AiRequest): Promise<AiResponse | null>;
 }
 
+export type ArtifactContent = string | Uint8Array | { filePath: string; fileSha256?: string };
 export interface ArtifactWriter {
-  saveAsset(filename: string, data: string | Uint8Array, mimeType: string): Promise<{
+  fingerprintFile?: FileHasher;
+  saveAsset(filename: string, data: ArtifactContent, mimeType: string, scope?: string, signal?: AbortSignal): Promise<{
     filePath: string;
     byteSize: number;
   }>;
   createZipBundle(
     bundleName: string,
-    entries: Array<{ name: string; content: string | Uint8Array }>
+    entries: Array<{ name: string; content: ArtifactContent }>,
+    scope?: string,
+    signal?: AbortSignal
   ): Promise<{
     filePath: string;
     byteSize: number;
@@ -584,6 +643,9 @@ export interface NodeExecutionContext {
 }
 
 export interface NodeExecutionOutput {
+  /** Optional for externally supplied definitions. Built-ins always return a receipt. */
+  executionMode?: "real" | "simulated";
+  verified?: boolean;
   outputs: Record<string, ArtifactValue>;
   costUsd?: number;
   /** Optional active output port list for conditional routing nodes (branch_if / switch). */
@@ -592,6 +654,7 @@ export interface NodeExecutionOutput {
 }
 
 export interface NodeDefinitionMetadata {
+  capability?: NodeCapability;
   type: string;
   version: string;
   category: NodeCategoryId;

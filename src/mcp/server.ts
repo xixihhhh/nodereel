@@ -23,7 +23,7 @@ import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const MCP_SERVER_NAME = "nodereel";
-export const MCP_SERVER_VERSION = "0.1.0";
+export const MCP_SERVER_VERSION = "0.2.0";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -49,7 +49,7 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "list_nodes",
     description:
-      "List all 42+ NodeReel multimodal nodes with typed input/output ports, parameter schemas, estimated USD cost, and optional category filter (input, ai, video, audio_image, data_flow, ecosystem, output).",
+      "List all 42 NodeReel nodes with execution capabilities, typed input/output ports, parameter schemas, estimated USD cost, and optional category filter (input, ai, video, audio_image, data_flow, ecosystem, output).",
     inputSchema: {
       type: "object",
       properties: {
@@ -277,6 +277,7 @@ export async function executeMcpTool(
         runId: run.id,
         workflowId: run.workflowId,
         status: run.status,
+        verified: run.verified,
         durationMs: run.durationMs,
         totalNodes: run.totalNodes,
         cacheHits: run.cacheHits,
@@ -288,6 +289,11 @@ export async function executeMcpTool(
           nodeId: n.nodeId,
           type: n.nodeType,
           status: n.status,
+          executionMode: n.executionMode,
+          verified: n.verified,
+          error: n.error,
+          files: Object.values(n.outputs ?? {}).filter((a) => a.filePath && a.fileSha256)
+            .map((a) => ({ filePath: a.filePath, fileSha256: a.fileSha256, byteSize: a.byteSize })),
           cacheHit: n.cacheHit,
           durationMs: n.durationMs,
           costUsd: n.costUsd,
@@ -335,6 +341,7 @@ export async function executeMcpTool(
           workflowId: r.workflowId,
           workflowName: r.workflowName,
           status: r.status,
+          verified: r.verified,
           startedAt: r.startedAt,
           durationMs: r.durationMs,
           cacheHits: r.cacheHits,
@@ -365,37 +372,9 @@ export async function executeMcpTool(
         dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
       });
       const manifestNode = run.nodeRuns.find((n) => n.nodeType === "ecosystem.shot_manifest");
-      let manifest = manifestNode?.outputs?.manifest?.data as UnifiedShotManifestV1 | undefined;
-      if (!manifest) {
-        manifest = {
-          schema_version: "1.0",
-          source_tool: "nodereel",
-          generated_at: new Date().toISOString(),
-          project_id: run.id,
-          title: wf.name,
-          fps: 24,
-          aspect_ratio: "16:9",
-          tracks: [{ id: "v1", kind: "video", name: "Primary Video" }],
-          shots: [
-            {
-              id: "S01",
-              title: wf.name,
-              source_uri: "media/shot_s01.mp4",
-              source_in_s: 0,
-              source_out_s: 6,
-              timeline_in_s: 0,
-              timeline_out_s: 6,
-              speed: 1,
-              transition_in: null,
-              transition_out: null,
-              prompt: wf.description,
-              hook: null,
-              score: 90,
-              subtitles: [],
-            },
-          ],
-          metadata: { workflowId: wf.id },
-        };
+      const manifest = manifestNode?.outputs?.manifest?.data as UnifiedShotManifestV1 | undefined;
+      if (!manifest || run.status !== "completed" || (!run.dryRun && !manifestNode?.verified)) {
+        return toolResult(run.error ?? "No verified shot manifest was produced by this workflow.", true);
       }
       if (typeof args.outputPath === "string" && args.outputPath.trim()) {
         writeFileSync(resolve(args.outputPath), JSON.stringify(manifest, null, 2), "utf8");
@@ -409,38 +388,16 @@ export async function executeMcpTool(
         dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
       });
       const fcpxmlNode = run.nodeRuns.find((n) => n.nodeType === "ecosystem.cutbridge_fcpxml");
+      if (run.status !== "completed" || (!run.dryRun && fcpxmlNode && !fcpxmlNode.verified)) {
+        return toolResult(run.error ?? "FCPXML export requires a verified timeline.", true);
+      }
       let xml = fcpxmlNode?.outputs?.fcpxml?.text;
       if (!xml) {
         const manifestNode = run.nodeRuns.find((n) => n.nodeType === "ecosystem.shot_manifest");
-        const manifest = (manifestNode?.outputs?.manifest?.data as UnifiedShotManifestV1) ?? {
-          schema_version: "1.0",
-          source_tool: "nodereel",
-          generated_at: new Date().toISOString(),
-          project_id: run.id,
-          title: wf.name,
-          fps: 24,
-          aspect_ratio: "16:9",
-          tracks: [{ id: "v1", kind: "video", name: "Primary Video" }],
-          shots: [
-            {
-              id: "S01",
-              title: wf.name,
-              source_uri: "media/shot_s01.mp4",
-              source_in_s: 0,
-              source_out_s: 6,
-              timeline_in_s: 0,
-              timeline_out_s: 6,
-              speed: 1,
-              transition_in: null,
-              transition_out: null,
-              prompt: null,
-              hook: null,
-              score: 90,
-              subtitles: [],
-            },
-          ],
-          metadata: {},
-        };
+        const manifest = manifestNode?.outputs?.manifest?.data as UnifiedShotManifestV1 | undefined;
+        if (!manifest || (!run.dryRun && !manifestNode?.verified)) {
+          return toolResult(run.error ?? "No verified shot manifest was produced by this workflow.", true);
+        }
         xml = buildFcpxmlV110(
           manifest,
           typeof args.projectTitle === "string" ? args.projectTitle : wf.name

@@ -74,7 +74,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))),
+        Promise.all(keys.filter((key) => key.startsWith('nodereel-pwa-') && key !== CACHE_NAME).map((key) => caches.delete(key))),
       )
       .then(() => self.clients.claim()),
   );
@@ -85,7 +85,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
 
   // Never intercept Local Studio Runtime REST or SSE endpoints
   if (url.pathname.includes('/api/')) return;
@@ -93,10 +93,11 @@ self.addEventListener('fetch', (event) => {
   // Navigation requests: serve cached app shell offline-first with background refresh
   if (request.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html').then((cached) => {
+      caches.open(CACHE_NAME).then((cache) => cache.match('./index.html')).then((cached) => {
         const networkFetch = fetch(request)
           .then((response) => {
-            if (response && response.ok) {
+            if (response && response.ok && response.headers.get('Content-Type')?.includes('text/html') &&
+                response.url.startsWith(self.registration.scope)) {
               const copy = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
             }
@@ -111,7 +112,7 @@ self.addEventListener('fetch', (event) => {
 
   // Static assets: cache-first, network fallback, strict 503 on offline non-nav misses
   event.respondWith(
-    caches.match(request).then((cached) => {
+    caches.open(CACHE_NAME).then((cache) => cache.match(request)).then((cached) => {
       if (cached) return cached;
       return fetch(request)
         .then((response) => {

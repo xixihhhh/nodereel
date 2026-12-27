@@ -119,9 +119,11 @@ export const NodeLibrary: React.FC<NodeLibraryProps> = ({
                   </div>
                   <div className="nr-palette-type mono">{node.type}</div>
                 </div>
-                {node.usesFfmpeg ? (
+                {node.capability === "demo" ? (
+                  <span className="nr-micro-tag demo">{t(locale, "demo")}</span>
+                ) : node.capability === "media" ? (
                   <span className="nr-micro-tag ffmpeg">FFmpeg</span>
-                ) : node.requiresByok ? (
+                ) : node.capability === "byok" ? (
                   <span className="nr-micro-tag byok">BYOK</span>
                 ) : (
                   <Plus size={13} color="#64748B" />

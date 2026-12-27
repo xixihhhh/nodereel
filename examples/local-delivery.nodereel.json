@@ -1,0 +1,100 @@
+{
+  "id": "local-delivery",
+  "name": "Local media delivery",
+  "description": "Import input.mp4 and export a trimmed MP4 plus a ZIP with the clip and probe data.",
+  "schemaVersion": "1.0",
+  "version": "1",
+  "nodes": [
+    {
+      "id": "src",
+      "type": "input.media",
+      "params": {
+        "filePath": "input.mp4"
+      },
+      "position": {
+        "x": 0,
+        "y": 120
+      }
+    },
+    {
+      "id": "trim",
+      "type": "video.trim",
+      "params": {
+        "startSec": 0,
+        "endSec": 1
+      },
+      "position": {
+        "x": 320,
+        "y": 0
+      }
+    },
+    {
+      "id": "probe",
+      "type": "video.probe",
+      "params": {},
+      "position": {
+        "x": 320,
+        "y": 330
+      }
+    },
+    {
+      "id": "save",
+      "type": "output.save_asset",
+      "params": {
+        "filename": "master.mp4"
+      },
+      "position": {
+        "x": 640,
+        "y": 0
+      }
+    },
+    {
+      "id": "zip",
+      "type": "output.zip_bundle",
+      "params": {
+        "bundleName": "delivery.zip"
+      },
+      "position": {
+        "x": 640,
+        "y": 330
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-1",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "trim",
+      "targetPort": "video"
+    },
+    {
+      "id": "edge-2",
+      "source": "src",
+      "sourcePort": "video",
+      "target": "probe",
+      "targetPort": "media"
+    },
+    {
+      "id": "edge-3",
+      "source": "trim",
+      "sourcePort": "video",
+      "target": "save",
+      "targetPort": "asset"
+    },
+    {
+      "id": "edge-4",
+      "source": "trim",
+      "sourcePort": "video",
+      "target": "zip",
+      "targetPort": "assets"
+    },
+    {
+      "id": "edge-5",
+      "source": "probe",
+      "sourcePort": "info",
+      "target": "zip",
+      "targetPort": "manifest"
+    }
+  ]
+}

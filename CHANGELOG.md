@@ -4,6 +4,21 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-27
+
+### Added
+- Execution receipts distinguish real, simulated and cached results in Studio, CLI, SQLite, SSE and MCP. Only verified provider charges contribute to cost and savings.
+- FFmpeg now burns subtitles, overlays a picture, keys a foreground, composes PNG contact sheets and draws watermarks. Local delivery includes 13 transforms and one probe.
+- A [local delivery example](./examples/local-delivery.nodereel.json) trims a real clip and writes both an MP4 and a ZIP. Raw artifact downloads support single byte ranges.
+
+### Fixed
+- Real and preview caches are isolated. SHA-256 checks detect replaced inputs and missing or changed outputs. Pruning removes managed renders while preserving source files and exports.
+- Save and ZIP transfer verified binary bytes. Distinct revisions can use the same filename. Resume matches normalized row content, workflow revision, occurrence and variant settings.
+- Speed handles 0.25–4×. Concat normalizes inputs and applies the selected transition. Silence removal cuts interior pauses.
+- FCPXML uses rational frame boundaries and permits short clips. Missing manifests fail strict export. Demo scoring is explicitly unverified.
+- Studio surfaces failed nodes and distinguishes browser requests from server-side BYOK traffic. Service workers respect application scope and evict only older NodeReel caches.
+- Workspace stores share one writer per process and reject competing writer processes. Timeouts signal cancellation and suppress automatic resubmission.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

@@ -24,7 +24,8 @@
  *   GET    /api/artifacts/:hash
  */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import {
   type IncomingMessage,
   type Server,
@@ -119,6 +120,40 @@ function writeSseEvent(res: ServerResponse, event: RunEvent): void {
   res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 }
 
+async function streamArtifact(req: IncomingMessage, res: ServerResponse, path: string, mime: string) {
+  const size = statSync(path).size;
+  const range = req.headers.range;
+  let start = 0;
+  let end = size - 1;
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+    if (match?.[1]) {
+      start = Number(match[1]);
+      if (match[2]) end = Math.min(end, Number(match[2]));
+    } else if (match?.[2]) {
+      start = Math.max(0, size - Number(match[2]));
+    }
+    if ((!match?.[1] && !match?.[2]) || !Number.isSafeInteger(start) || start > end) {
+      res.writeHead(416, { "Content-Range": `bytes */${size}` });
+      res.end();
+      return;
+    }
+    res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
+  }
+  res.writeHead(range ? 206 : 200, {
+    "Content-Type": MIME_TYPES[extname(path).toLowerCase()] ?? mime,
+    "Content-Length": end - start + 1,
+  });
+  if (req.method === "HEAD" || !size) {
+    res.end();
+    return;
+  }
+  await pipeline(createReadStream(path, { start, end }), res);
+}
+
 function serveStaticFile(res: ServerResponse, staticDir: string, pathname: string): boolean {
   if (!existsSync(staticDir)) return false;
   const cleanPath = pathname === "/" ? "/index.html" : pathname;
@@ -174,7 +209,11 @@ export async function createStudioServer(
       hub = { events: [], done: false, clients: new Set() };
       streams.set(runId, hub);
     }
-    hub.events.push(event);
+    // Replay small status updates only. Full artifacts remain available in the persisted run.
+    if (event.type === "node:done" || event.type === "node:cache_hit") {
+      hub.events.push({ ...event, outputs: {}, preview: undefined });
+    } else hub.events.push(event);
+    if (hub.events.length > 512) hub.events.splice(1, 1);
     for (const client of hub.clients) {
       try {
         writeSseEvent(client, event);
@@ -192,6 +231,7 @@ export async function createStudioServer(
         }
       }
       hub.clients.clear();
+      setTimeout(() => streams.delete(runId), 30_000).unref();
     }
   };
 
@@ -220,7 +260,7 @@ export async function createStudioServer(
         sendJson(res, 200, {
           ok: true,
           name: "nodereel",
-          version: "0.1.0",
+          version: "0.2.0",
           mode: "local",
           ffmpegAvailable,
           workspaceDir: workspace.workspaceDir,
@@ -413,6 +453,7 @@ export async function createStudioServer(
             type: "run:done",
             runId: existingRun.id,
             status: existingRun.status,
+            verified: existingRun.verified,
             durationMs: existingRun.durationMs,
             cacheHits: existingRun.cacheHits,
             cacheMisses: existingRun.cacheMisses,
@@ -510,7 +551,7 @@ export async function createStudioServer(
 
       // GET /api/artifacts/:hash
       const artMatch = pathname.match(/^\/api\/artifacts\/([a-f0-9]+)$/i);
-      if (method === "GET" && artMatch) {
+      if ((method === "GET" || method === "HEAD") && artMatch) {
         const hash = artMatch[1]!;
         const entry = await workspace.cas.get(hash);
         if (!entry) {
@@ -518,12 +559,7 @@ export async function createStudioServer(
           return;
         }
         if (reqUrl.searchParams.get("raw") === "1" && entry.filePath && existsSync(entry.filePath)) {
-          const data = readFileSync(entry.filePath);
-          res.writeHead(200, {
-            "Content-Type": entry.mimeType || "application/octet-stream",
-            "Content-Length": data.length,
-          });
-          res.end(data);
+          await streamArtifact(req, res, entry.filePath, entry.mimeType || "application/octet-stream");
           return;
         }
         sendJson(res, 200, { artifact: entry });
@@ -536,7 +572,7 @@ export async function createStudioServer(
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           `<!doctype html><html><body style="background:#0B0D10;color:#E2E8F0;font-family:ui-monospace,monospace;padding:32px">` +
-            `<h2>NodeReel Local Studio API v0.1.0</h2>` +
+            `<h2>NodeReel Local Studio API v0.2.0</h2>` +
             `<p>API running at <code>/api/health</code>. Build studio web bundle into <code>docs/</code> to serve the canvas UI.</p>` +
             `</body></html>`
         );
@@ -545,15 +581,23 @@ export async function createStudioServer(
 
       sendJson(res, 404, { error: `Route not found: ${method} ${pathname}` });
     } catch (err) {
+      if (res.headersSent || res.destroyed) {
+        res.destroy();
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       sendJson(res, 500, { error: message });
     }
   });
 
   await new Promise<void>((resolveListen, rejectListen) => {
-    server.once("error", rejectListen);
+    const onError = (err: Error) => {
+      if (ownsWorkspace) workspace.close();
+      rejectListen(err);
+    };
+    server.once("error", onError);
     server.listen(port, host, () => {
-      server.removeListener("error", rejectListen);
+      server.removeListener("error", onError);
       resolveListen();
     });
   });
@@ -577,6 +621,7 @@ export async function createStudioServer(
           }
         }
       }
+      streams.clear();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       if (ownsWorkspace) {
         workspace.close();

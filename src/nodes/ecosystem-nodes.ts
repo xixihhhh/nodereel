@@ -8,6 +8,7 @@
 
 import type { NodeDefinition, NodeExecutionOutput } from "../types/graph.js";
 import {
+  boolParam,
   escapeXml,
   extractArtifactText,
   extractMediaInfo,
@@ -50,32 +51,64 @@ export interface UnifiedShotManifestV1 {
   metadata: Record<string, unknown>;
 }
 
-/** Builds a DaVinci Resolve / Final Cut Pro FCPXML v1.10 document from a shot-manifest v1.0 object. */
-export function buildFcpxmlV110(manifest: UnifiedShotManifestV1, projectTitle?: string): string {
-  const fps = Math.max(1, Math.round(manifest.fps || 30));
+function gcd(a: number, b: number): number {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+function frameRate(input: unknown) {
+  const ratio = typeof input === "string" && /^(\d+)\/(\d+)$/.exec(input.trim());
+  const fps = ratio ? Number(ratio[1]) / Number(ratio[2]) : Number(input);
+  if (!Number.isFinite(fps) || fps <= 0 || fps > 1000) throw new Error("Provide a valid frame rate, such as 30000/1001.");
+  if (ratio) {
+    const n = Number(ratio[1]), d = Number(ratio[2]);
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(d)) throw new Error("The frame rate is out of range.");
+    return { num: n / gcd(n, d), den: d / gcd(n, d), fps };
+  }
+  const ntsc = [24_000, 30_000, 48_000, 60_000, 120_000].find((n) => Math.abs(fps - n / 1001) < 0.0005);
+  if (ntsc) return { num: ntsc, den: 1001, fps: ntsc / 1001 };
+  const micro = Math.round(fps * 1_000_000);
+  if (micro === 0) throw new Error("The frame rate is too small.");
+  const divisor = gcd(micro, 1_000_000);
+  return { num: micro / divisor, den: 1_000_000 / divisor, fps };
+}
+
+/** Quantize shared boundaries once, then subtract frame numbers for adjacent clips. */
+export function buildFcpxmlV110(
+  manifest: Omit<UnifiedShotManifestV1, "fps"> & { fps: number | string },
+  projectTitle?: string
+): string {
+  if (manifest?.schema_version !== "1.0" || !Array.isArray(manifest.shots) || !manifest.shots.length) {
+    throw new Error("A non-empty shot manifest v1.0 is required for FCPXML export.");
+  }
+  const { num, den, fps } = frameRate(manifest.fps);
+  const frame = (sec: number) => {
+    if (!Number.isFinite(sec) || sec < 0) throw new Error("Clip times must be finite, non-negative seconds.");
+    return Math.round(sec * fps);
+  };
+  const time = (frames: number) => {
+    if (frames === 0) return "0s";
+    if (frames < 0 || !Number.isSafeInteger(frames * den)) throw new Error("Clip time is out of range.");
+    const divisor = gcd(frames * den, num);
+    return divisor === num ? `${frames * den / num}s` : `${frames * den / divisor}/${num / divisor}s`;
+  };
   const [w, h] =
     manifest.aspect_ratio === "9:16"
       ? [1080, 1920]
       : manifest.aspect_ratio === "1:1"
         ? [1080, 1080]
         : [1920, 1080];
-  const frameDur = `100/${fps * 100}s`;
-  const toFcpxTime = (sec: number) => {
-    const frames = Math.max(0, Math.round(sec * fps));
-    return `${frames * 100}/${fps * 100}s`;
-  };
-  const totalSec = manifest.shots.reduce(
-    (max, s) => Math.max(max, s.timeline_out_s),
-    0
-  );
+  const frameDur = time(1);
+  const totalFrames = manifest.shots.reduce((max, shot) => Math.max(max, frame(shot.timeline_out_s)), 0);
 
   const assetLines = manifest.shots
     .map((shot, idx) => {
       const refId = `r${idx + 2}`;
-      const dur = toFcpxTime(Math.max(0.5, shot.source_out_s - shot.source_in_s));
-      const srcUrl = shot.source_uri.startsWith("file://")
-        ? shot.source_uri
-        : `file:///${shot.source_uri.replace(/^\/+/, "")}`;
+      if (!shot.source_uri?.trim()) throw new Error(`Clip ${idx + 1} has no source URI.`);
+      const dur = time(frame(shot.source_out_s));
+      const uri = shot.source_uri.replace(/\\/g, "/");
+      const srcUrl = /^[a-z]+:\/\//i.test(uri) ? uri
+        : `file:///${uri.replace(/^\/+/, "").split("/").map((part) => encodeURIComponent(part).replace(/%3A/g, ":")).join("/")}`;
       return [
         `    <asset id="${refId}" name="${escapeXml(shot.title)}" start="0s" duration="${dur}" hasVideo="1" hasAudio="1" format="r1">`,
         `      <media-rep kind="original-media" src="${escapeXml(srcUrl)}"/>`,
@@ -87,13 +120,20 @@ export function buildFcpxmlV110(manifest: UnifiedShotManifestV1, projectTitle?: 
   const clipLines = manifest.shots
     .map((shot, idx) => {
       const refId = `r${idx + 2}`;
-      const offset = toFcpxTime(shot.timeline_in_s);
-      const start = toFcpxTime(shot.source_in_s);
-      const duration = toFcpxTime(Math.max(0.5, shot.timeline_out_s - shot.timeline_in_s));
+      const inFrame = frame(shot.timeline_in_s);
+      const frames = frame(shot.timeline_out_s) - inFrame;
+      const sourceFrames = frame(shot.source_out_s) - frame(shot.source_in_s);
+      if (frames < 1 || sourceFrames < 1) throw new Error(`Clip ${idx + 1} is shorter than one frame or has reversed times.`);
+      const offset = time(inFrame);
+      const start = time(frame(shot.source_in_s));
+      const duration = time(frames);
+      const timeMap = sourceFrames !== frames
+        ? `\n            <timeMap><timept time="0s" value="${start}" interp="linear"/><timept time="${duration}" value="${time(frame(shot.source_out_s))}" interp="linear"/></timeMap>`
+        : "";
       const markerLine = shot.hook
         ? `\n            <marker start="${start}" duration="${frameDur}" value="${escapeXml(shot.hook)}"/>`
         : "";
-      return `          <asset-clip ref="${refId}" offset="${offset}" name="${escapeXml(shot.title)}" start="${start}" duration="${duration}" tcFormat="NDF">${markerLine}\n          </asset-clip>`;
+      return `          <asset-clip ref="${refId}" offset="${offset}" name="${escapeXml(shot.title)}" start="${start}" duration="${duration}" tcFormat="NDF">${timeMap}${markerLine}\n          </asset-clip>`;
     })
     .join("\n");
 
@@ -103,13 +143,13 @@ export function buildFcpxmlV110(manifest: UnifiedShotManifestV1, projectTitle?: 
     `<!DOCTYPE fcpxml>`,
     `<fcpxml version="1.10">`,
     `  <resources>`,
-    `    <format id="r1" name="FFVideoFormat${h}p${fps}" frameDuration="${frameDur}" width="${w}" height="${h}"/>`,
+    `    <format id="r1" name="FFVideoFormat${h}p${Number(fps.toFixed(3)).toString().replace(".", "")}" frameDuration="${frameDur}" width="${w}" height="${h}"/>`,
     assetLines,
     `  </resources>`,
     `  <library>`,
     `    <event name="NodeReel Exports">`,
     `      <project name="${title}">`,
-    `        <sequence format="r1" duration="${toFcpxTime(totalSec)}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">`,
+    `        <sequence format="r1" duration="${time(totalFrames)}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">`,
     `          <spine>`,
     clipLines,
     `          </spine>`,
@@ -140,7 +180,7 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
     outputs: [{ id: "manifest", labelEn: "shot-manifest v1.0", labelZh: "分镜清单", type: "timeline" }],
     params: [
       { key: "title", labelEn: "Project Title", labelZh: "项目标题", type: "string", defaultValue: "NodeReel Production" },
-      { key: "fps", labelEn: "Frame Rate (fps)", labelZh: "帧率", type: "number", defaultValue: 24, min: 12, max: 60, step: 1 },
+      { key: "fps", labelEn: "Frame rate (e.g. 30000/1001)", labelZh: "帧率（如30000/1001）", type: "string", defaultValue: "24" },
       {
         key: "aspectRatio",
         labelEn: "Aspect Ratio",
@@ -156,58 +196,64 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const title = strParam(ctx.params, "title", "NodeReel Production");
-      const fps = numParam(ctx.params, "fps", 24);
+      const { fps } = frameRate(ctx.params.fps ?? 24);
       const aspectRatio = strParam(ctx.params, "aspectRatio", "16:9");
       const rawShotsInput = ctx.inputs.shots?.data as Record<string, unknown> | undefined;
       const videoInfo = extractMediaInfo(ctx.inputs.video);
       const subText = extractArtifactText(ctx.inputs.subtitle);
 
-      const rawShotList = Array.isArray(rawShotsInput?.shots)
-        ? (rawShotsInput.shots as Array<Record<string, unknown>>)
-        : [
-            {
-              shotId: "S01",
-              title: "Opening Hook",
-              durationSec: Math.min(4, videoInfo.durationSec),
-              visualPrompt: "Hero opening shot",
-              dialogue: "Hook line",
-            },
-            {
-              shotId: "S02",
-              title: "Core Showcase",
-              durationSec: Math.max(3, Number((videoInfo.durationSec - 4).toFixed(2))),
-              visualPrompt: "Main sequence",
-              dialogue: "Core proof",
-            },
-          ];
+      const supplied = Array.isArray(rawShotsInput) ? rawShotsInput : rawShotsInput?.shots;
+      const rawShotList: Array<Record<string, unknown>> = Array.isArray(supplied) && supplied.length
+        ? supplied
+        : videoInfo.filePath && videoInfo.durationSec > 0
+          ? [{ title, durationSec: videoInfo.durationSec }]
+          : ctx.dryRun ? [{ title: "Preview", durationSec: videoInfo.durationSec }] : [];
+      if (!rawShotList.length) throw new Error("Connect a video or provide a shot list with sources.");
+      const seconds = (timestamp: string) => {
+        const [hours, minutes, sec] = timestamp.replace(",", ".").split(":").map(Number);
+        return hours! * 3600 + minutes! * 60 + sec!;
+      };
+      const captions = Array.from(subText.replace(/\r/g, "").matchAll(
+        /(\d+:\d{2}:\d{2}[,.]\d+)\s*-->\s*(\d+:\d{2}:\d{2}[,.]\d+)[^\n]*\n([\s\S]*?)(?=\n\s*\n|$)/g
+      ), (match) => ({ start_s: seconds(match[1]!), end_s: seconds(match[2]!), text: match[3]!.trim() }));
 
       let cursor = 0;
       const shots = rawShotList.map((s, idx) => {
-        const dur = typeof s.durationSec === "number" && s.durationSec > 0 ? s.durationSec : 4;
-        const start = Number(cursor.toFixed(3));
-        const end = Number((cursor + dur).toFixed(3));
-        cursor = end;
-        const id = typeof s.shotId === "string" ? s.shotId : `S${String(idx + 1).padStart(2, "0")}`;
+        const start = typeof s.timeline_in_s === "number" ? s.timeline_in_s : cursor;
+        const end = typeof s.timeline_out_s === "number" ? s.timeline_out_s
+          : start + (typeof s.durationSec === "number" ? s.durationSec : 0);
+        const id = String(s.shotId ?? s.id ?? `S${String(idx + 1).padStart(2, "0")}`);
+        const sourceUri = typeof s.source_uri === "string" ? s.source_uri : videoInfo.filePath;
+        if (!ctx.dryRun && !sourceUri) throw new Error(`Shot ${id} needs a source file.`);
+        const speed = typeof s.speed === "number" ? s.speed : 1;
+        const sourceIn = typeof s.source_in_s === "number" ? s.source_in_s : videoInfo.filePath ? start : 0;
+        const sourceOut = typeof s.source_out_s === "number" ? s.source_out_s : sourceIn + (end - start) * speed;
+        if (![start, end, speed, sourceIn, sourceOut].every(Number.isFinite) ||
+            start < 0 || end <= start || sourceIn < 0 || sourceOut <= sourceIn || speed <= 0) {
+          throw new Error(`Shot ${id} needs valid source and timeline times.`);
+        }
+        if (!ctx.dryRun && videoInfo.filePath === sourceUri && sourceOut > videoInfo.durationSec + 1 / fps) {
+          throw new Error(`Shot ${id} exceeds the source duration.`);
+        }
+        cursor = Math.max(cursor, end);
+        const overlapping = captions.filter((c) => c.end_s > start && c.start_s < end)
+          .map((c) => ({ ...c, start_s: Math.max(start, c.start_s), end_s: Math.min(end, c.end_s) }));
         return {
           id,
           title: typeof s.title === "string" ? s.title : `Shot ${idx + 1}`,
-          source_uri: videoInfo.filePath ?? `media/shot_${id.toLowerCase()}.mp4`,
-          source_in_s: 0,
-          source_out_s: dur,
+          source_uri: sourceUri ?? `media/shot_${id.toLowerCase()}.mp4`,
+          source_in_s: sourceIn,
+          source_out_s: sourceOut,
           timeline_in_s: start,
           timeline_out_s: end,
-          speed: 1,
+          speed,
           transition_in: idx === 0 ? null : "cut",
           transition_out: null,
           prompt: typeof s.visualPrompt === "string" ? s.visualPrompt : null,
-          hook: idx === 0 ? (typeof s.dialogue === "string" ? s.dialogue : "Opening hook") : null,
-          score: 88 - idx * 2,
-          subtitles:
-            typeof s.dialogue === "string"
-              ? [{ start_s: start, end_s: end, text: s.dialogue }]
-              : subText && idx === 0
-                ? [{ start_s: start, end_s: end, text: subText.slice(0, 80) }]
-                : [],
+          hook: idx === 0 && typeof s.dialogue === "string" ? s.dialogue : null,
+          score: typeof s.score === "number" ? s.score : null,
+          subtitles: captions.length ? overlapping
+            : typeof s.dialogue === "string" ? [{ start_s: start, end_s: end, text: s.dialogue }] : [],
         };
       });
 
@@ -226,7 +272,8 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
         ],
         shots,
         metadata: {
-          generator: "nodereel@0.1.0",
+          generator: "nodereel@0.2.0",
+          preview: ctx.dryRun,
           cacheKey: ctx.cacheKey,
           totalDurationSec: Number(cursor.toFixed(2)),
         },
@@ -269,44 +316,25 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
     ],
     outputs: [{ id: "fcpxml", labelEn: "FCPXML v1.10", labelZh: "FCPXML 工程", type: "timeline" }],
     params: [
+      { key: "strict", labelEn: "Require a manifest in previews", labelZh: "预览时也要求清单", type: "boolean", defaultValue: false },
       { key: "projectTitle", labelEn: "NLE Sequence Name", labelZh: "剪辑序列名", type: "string", defaultValue: "NodeReel_Master_Seq" },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const projectTitle = strParam(ctx.params, "projectTitle", "NodeReel_Master_Seq");
       const raw = ctx.inputs.manifest?.data as UnifiedShotManifestV1 | undefined;
-      const manifest: UnifiedShotManifestV1 =
-        raw && raw.schema_version === "1.0" && Array.isArray(raw.shots)
-          ? raw
-          : {
-              schema_version: "1.0",
-              source_tool: "nodereel",
-              generated_at: new Date().toISOString(),
-              project_id: ctx.runId,
-              title: projectTitle,
-              fps: 30,
-              aspect_ratio: "16:9",
-              tracks: [{ id: "v1", kind: "video", name: "Primary Video" }],
-              shots: [
-                {
-                  id: "S01",
-                  title: "Clip 01",
-                  source_uri: "media/clip_01.mp4",
-                  source_in_s: 0,
-                  source_out_s: 6,
-                  timeline_in_s: 0,
-                  timeline_out_s: 6,
-                  speed: 1,
-                  transition_in: null,
-                  transition_out: null,
-                  prompt: null,
-                  hook: "Opening beat",
-                  score: 90,
-                  subtitles: [],
-                },
-              ],
-              metadata: {},
-            };
-
+      if (!raw || raw.schema_version !== "1.0" || !Array.isArray(raw.shots) || !raw.shots.length) {
+        if (!ctx.dryRun || boolParam(ctx.params, "strict", false)) {
+          throw new Error("A non-empty shot manifest v1.0 is required for FCPXML export.");
+        }
+        return {
+          verified: false,
+          outputs: { fcpxml: makeArtifact({
+            type: "timeline", mimeType: "application/xml", data: null,
+            preview: { kind: "timeline", summary: "Connect a shot manifest to preview FCPXML.", badge: "PREVIEW" },
+          }) },
+        };
+      }
+      const manifest = raw;
       const xml = buildFcpxmlV110(manifest, projectTitle);
       return {
         outputs: {
@@ -339,10 +367,10 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
     type: "ecosystem.thumblab_audit",
     version: "1.0.0",
     category: "ecosystem",
-    labelEn: "ThumbLab CTR Audit",
-    labelZh: "ThumbLab 封面点击率审计",
-    descriptionEn: "Deterministic CTR, mobile squint-test, contrast & platform safe-zone visual audit.",
-    descriptionZh: "基于 ThumbLab 规则对封面进行对比度、眯眼可读性与平台安全区确定性审计。",
+    labelEn: "ThumbLab Preview",
+    labelZh: "ThumbLab 标题预览",
+    descriptionEn: "Demo only. Counts headline words without running a pixel audit or issuing a score.",
+    descriptionZh: "仅演示标题词数，不分析图片，不提供正式评分。",
     estimatedCostUsd: 0,
     inputs: [
       { id: "image", labelEn: "Cover Image", labelZh: "封面图像", type: "image", required: true },
@@ -367,30 +395,16 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
     async execute(ctx): Promise<NodeExecutionOutput> {
       const platform = strParam(ctx.params, "platform", "youtube");
       const headline = extractArtifactText(ctx.inputs.headline).trim();
-      const wordCount = headline ? headline.split(/\s+/).length : 4;
-      const brevityScore = wordCount <= 5 ? 96 : wordCount <= 8 ? 84 : 68;
-      const contrastScore = 91;
-      const safeZoneScore = platform === "douyin" ? 89 : 94;
-      const squintScore = 90;
-      const score = Math.round(
-        brevityScore * 0.25 + contrastScore * 0.3 + safeZoneScore * 0.25 + squintScore * 0.2
-      );
+      const wordCount = headline ? headline.split(/\s+/).length : 0;
       const report = {
-        tool: "thumblab-audit",
+        tool: "thumblab-preview",
+        demoOnly: true,
+        verified: false,
         platform,
-        score,
-        grade: score >= 90 ? "A+" : score >= 80 ? "A" : "B",
-        checks: {
-          contrastRatio: "9.4:1 (WCAG AAA)",
-          squintLegibility: squintScore,
-          safeZoneClearance: safeZoneScore,
-          headlineWordCount: wordCount,
-          brevityScore,
-        },
-        recommendations:
-          wordCount > 5
-            ? ["Trim cover copy to <= 5 high-impact words for mobile feed readability."]
-            : ["Headline density and bottom-right timestamp clearance pass mobile feed audit."],
+        score: null,
+        message: "Demo only. No image analysis or ThumbLab score was produced.",
+        checks: { headlineWordCount: wordCount },
+        recommendations: wordCount > 5 ? ["Consider a shorter headline for mobile."] : [],
       };
       return {
         outputs: {
@@ -401,8 +415,8 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
             text: JSON.stringify(report, null, 2),
             preview: {
               kind: "json",
-              summary: `ThumbLab ${platform} · CTR ${score}/100 (${report.grade})`,
-              badge: `CTR ${score}`,
+              summary: `ThumbLab demo · ${wordCount} headline words · no score`,
+              badge: "DEMO",
             },
           }),
         },
@@ -438,7 +452,8 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
       const hookScore = hasStrongHook ? 93 : 85;
       const pacingScore = 88;
       const clarityScore = 90;
-      const score = Math.round(hookScore * 0.45 + pacingScore * 0.3 + clarityScore * 0.25);
+      const score = text.trim() ? Math.round(hookScore * 0.45 + pacingScore * 0.3 + clarityScore * 0.25) : 0;
+      const limit = ctx.inputs.video ? Math.max(0, extractMediaInfo(ctx.inputs.video).durationSec) : Infinity;
 
       const highlights = [
         {
@@ -457,14 +472,18 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
           hookReason: "Actionable local workflow takeaway suitable for carousel/short",
           recommendedFormat: "9:16 vertical",
         },
-      ];
+      ].map((item) => ({ ...item, endSec: Math.min(limit, item.endSec, item.startSec + targetLengthSec) }))
+        .filter((item) => text.trim() && item.endSec > item.startSec);
       const scorecard = {
-        tool: "hotclip-score",
+        tool: "hotclip-preview",
+        demoOnly: true,
+        verified: false,
+        message: "Illustrative transcript heuristic only. No HotClip analysis was performed.",
         score,
-        passedThreshold: score >= minScore,
+        passedThreshold: highlights.length > 0 && score >= minScore,
         minScore,
         targetLengthSec,
-        metrics: { hookScore, pacingScore, clarityScore },
+        metrics: text.trim() ? { hookScore, pacingScore, clarityScore } : null,
         highlights,
       };
       return {
@@ -476,8 +495,8 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
             text: JSON.stringify(scorecard, null, 2),
             preview: {
               kind: "json",
-              summary: `HotClip Score ${score}/100 · ${highlights.length} viral peaks`,
-              badge: `HOOK ${score}`,
+              summary: `HotClip demo · ${highlights.length} sample highlights`,
+              badge: "DEMO",
               rowsPreview: highlights.map((h) => ({
                 rank: `#${h.rank}`,
                 window: `${h.startSec}s–${h.endSec}s`,

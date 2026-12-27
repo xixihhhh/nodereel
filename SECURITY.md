@@ -1,18 +1,18 @@
 # Security Policy
 
-## Local-First & Zero-Upload Guarantee
+## Execution and network boundaries
 
-**NodeReel** is architected from day one around strict local execution and data sovereignty:
-
-1. **Zero cloud telemetry or uploads**: In Offline Browser Studio Mode (`https://xixihhhh.github.io/nodereel/`), 100% of graph validation, DAG execution, SHA-256 content-addressed caching, and run history execute inside browser RAM / localStorage with **`0 B` uploaded**.
-2. **Bring-Your-Own-Key (BYOK) only**: AI nodes only make outbound HTTP requests when you explicitly run in local mode without `--dry-run` AND configure your own API credentials (`OPENAI_API_KEY`, `OLLAMA_HOST`, or `MUXGATE_URL`) in your local environment. Credentials are never logged into SQLite or exported into `.nodereel.json`.
-3. **Strict local server binding**: `nodereel studio` binds to `127.0.0.1` by default, restricts CORS to `localhost` / `127.0.0.1`, enforces a 10 MiB JSON body cap, and prevents directory traversal when serving static files.
-4. **Zero-CVE minimal dependency tree**: Core runtime uses only `sql.js` (WASM) + Node.js built-ins (`node:http`, `node:crypto`, `node:child_process`).
+1. The Pages Studio runs sample workflows and keeps the preview cache in the browser. The request panel uses browser resource timing. It cannot certify upload bytes or observe traffic from a Node.js server.
+2. Local Studio, the CLI and MCP can access local files. Review imported workflows and paths before executing them. Keep the server on loopback. The default address is `127.0.0.1`.
+3. Local BYOK calls can transmit prompts to a configured provider. Use `--dry-run` or `dryRun: true` for previews. Keep keys in the environment, never in workflow parameters, filenames or prompts.
+4. Cache metadata and receipts can contain local paths, content and provider responses. Treat the workspace as private. Use one writer process per workspace, and share only the intended output files.
+5. Timeout signals cannot revoke a remote job already submitted. Check provider records before a manual retry. Custom executors must honor the abort signal.
 
 ## Supported Versions
 
 | Version | Supported |
 | ------- | --------- |
+| `0.2.x` | ✅ Yes    |
 | `0.1.x` | ✅ Yes    |
 
 ## Reporting a Vulnerability

@@ -24,6 +24,7 @@ import {
   listNodeMetadata,
   validateWorkflow,
 } from "../../src/browser-engine.js";
+import { runNotice } from "./utils/run-notice.js";
 import { CommandPalette } from "./components/CommandPalette.js";
 import { InspectorPanel, type RightTab } from "./components/InspectorPanel.js";
 import { NodeCanvas } from "./components/NodeCanvas.js";
@@ -78,11 +79,10 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [health, setHealth] = useState<RuntimeHealthInfo>({
     mode: "browser",
-    version: "0.1.0",
+    version: "0.2.0",
     ffmpegAvailable: false,
   });
   const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({
-    uploadedBytes: 0,
     externalRequests: 0,
     sameOriginRequests: 0,
   });
@@ -143,7 +143,7 @@ export const App: React.FC = () => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3000);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), kind === "error" ? 8000 : 3000);
   }, []);
 
   const nodeMap = useMemo(
@@ -466,6 +466,8 @@ export const App: React.FC = () => {
               runId: ev.runId,
               nodeId: ev.nodeId,
               nodeType: ev.nodeType,
+              executionMode: ev.executionMode,
+              verified: ev.verified,
               nodeLabel:
                 workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
               status: "running",
@@ -488,6 +490,8 @@ export const App: React.FC = () => {
               runId: ev.runId,
               nodeId: ev.nodeId,
               nodeType: ev.nodeType,
+              executionMode: ev.executionMode,
+              verified: ev.verified,
               nodeLabel:
                 workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
               status: "cached",
@@ -513,6 +517,8 @@ export const App: React.FC = () => {
               runId: ev.runId,
               nodeId: ev.nodeId,
               nodeType: ev.nodeType,
+              executionMode: ev.executionMode,
+              verified: ev.verified,
               nodeLabel:
                 workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
               status: "completed",
@@ -536,6 +542,8 @@ export const App: React.FC = () => {
               runId: ev.runId,
               nodeId: ev.nodeId,
               nodeType: ev.nodeType,
+              executionMode: ev.executionMode,
+              verified: ev.verified,
               nodeLabel:
                 workflow.nodes.find((n) => n.id === ev.nodeId)?.label ?? ev.nodeType,
               status: "failed",
@@ -555,7 +563,6 @@ export const App: React.FC = () => {
       try {
         const run = await runtime.runWorkflow(workflow, {
           fromNodeId,
-          simulatedNodeDelayMs: 36,
           onEvent: handleEvent,
         });
         const map: Record<string, NodeRunRecord> = {};
@@ -573,17 +580,8 @@ export const App: React.FC = () => {
         setCacheStats(nextStats);
         setRightTab("runs");
 
-        if (run.cacheHits > 0) {
-          showToast(
-            `${t(locale, "toastRunCached")} · ${run.cacheHits}/${run.totalNodes} cached · $${run.costSavedUsd.toFixed(3)} saved`,
-            "success"
-          );
-        } else {
-          showToast(
-            `${t(locale, "toastRunDone")} · ${run.durationMs}ms · ${run.totalNodes} nodes`,
-            "success"
-          );
-        }
+        const notice = runNotice(run, locale);
+        showToast(notice.text, notice.kind);
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Execution failed", "error");
       } finally {
@@ -596,6 +594,7 @@ export const App: React.FC = () => {
 
   const handleClearCache = useCallback(async () => {
     const nextStats = await runtime.clearCache();
+    setNodeRuns({});
     setCacheStats(nextStats);
     showToast(t(locale, "toastCacheCleared"), "info");
   }, [runtime, locale, showToast]);
@@ -618,10 +617,13 @@ export const App: React.FC = () => {
         ]);
         setBatches(nextBatches);
         setCacheStats(nextStats);
-        showToast(
-          `Batch ${batch.completedJobs}/${batch.totalJobs} done · ${batch.cacheHits} CAS hits · $${batch.costSavedUsd.toFixed(3)} saved`,
-          "success"
-        );
+        const failed = batch.results.find((job) => job.status === "failed");
+        const preview = batch.results.some((job) => !job.verified);
+        if (batch.status === "failed" || failed) {
+          showToast([t(locale, "runFailed"), failed?.error].filter(Boolean).join(" · "), "error");
+        } else {
+          showToast(`${t(locale, preview ? "previewDone" : "toastRunDone")} · ${batch.completedJobs}/${batch.totalJobs}`, preview ? "info" : "success");
+        }
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Batch run failed", "error");
       } finally {
@@ -728,7 +730,7 @@ export const App: React.FC = () => {
         onToggleLocale={handleToggleLocale}
         health={health}
         privacyAudit={privacyAudit}
-        templates={templates}
+        templates={templates.some((template) => template.id === workflow.id) ? templates : [workflow, ...templates]}
         activeTemplateId={workflow.id}
         onSelectTemplate={handleSelectTemplate}
         canUndo={history.past.length > 0}
@@ -805,7 +807,7 @@ export const App: React.FC = () => {
         />
 
         {toast && (
-          <div className={`nr-toast ${toast.kind}`} role="status" data-testid="studio-toast">
+          <div className={`nr-toast ${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"} data-testid="studio-toast">
             <span>{toast.text}</span>
           </div>
         )}

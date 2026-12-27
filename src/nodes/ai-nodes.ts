@@ -1,8 +1,6 @@
 /**
- * 10 BYOK Multimodal AI Production Nodes.
- * Calls real OpenAI-compatible / Ollama / MuxGate endpoints via `ctx.aiClient` when live
- * credentials exist and `!ctx.dryRun`; emits deterministic, realistic creator fixtures in
- * dry-run / offline studio mode so zero paid APIs are ever invoked in tests.
+ * Five BYOK-capable nodes and five offline demonstrations.
+ * The registry prevents demo-only operations from calling a provider.
  */
 
 import type { NodeDefinition, NodeExecutionContext, NodeExecutionOutput } from "../types/graph.js";
@@ -32,13 +30,20 @@ async function invokeByok(
   if (ctx.dryRun || !ctx.aiClient) return null;
   const provider = strParam(ctx.params, "provider", "openai");
   if (!ctx.aiClient.hasLiveCredentials(provider)) return null;
-  return ctx.aiClient.invoke({
+  const response = await ctx.aiClient.invoke({
     kind,
+    signal: ctx.signal,
     model: strParam(ctx.params, "model", ""),
     prompt,
     systemPrompt,
     params: ctx.params,
   });
+  if (!response?.live) return null;
+  if (kind === "chat" && !response.text?.trim()) throw new Error("The model returned no text.");
+  if (kind === "structured_json" && (!response.json || typeof response.json !== "object" || Array.isArray(response.json))) {
+    throw new Error("The model did not return a JSON object.");
+  }
+  return response;
 }
 
 const PROVIDER_PARAM = {
@@ -83,7 +88,7 @@ export const AI_NODES: NodeDefinition[] = [
       const outputText =
         live?.text ??
         `[Hook] Stop scrolling — ${prompt.slice(0, 72).replace(/\s+/g, " ").trim()}.\n[Beat 1] Visual contrast opens at 0.3s with tactile macro lighting.\n[Beat 2] Proof-first reveal drives 2.4× completion rate.\n[CTA] Tap to lock the studio preset today.`;
-      const costUsd = live?.costUsd ?? 0.012;
+      const costUsd = live?.costUsd ?? 0;
       return {
         outputs: {
           text: makeArtifact({
@@ -100,6 +105,7 @@ export const AI_NODES: NodeDefinition[] = [
             metadata: { model, live: Boolean(live?.live) },
           }),
         },
+        verified: !!live,
         costUsd,
       };
     },
@@ -135,7 +141,7 @@ export const AI_NODES: NodeDefinition[] = [
         hook: "Zero-latency local multimodal workflow that pays for itself in 1 rerun.",
         beats: [
           { index: 1, durationSec: 3.0, visual: "Macro close-up on hero subject under rim light", voiceover: "Watch every shot render once and cache forever." },
-          { index: 2, durationSec: 4.5, visual: "Split-screen before/after timeline conform", voiceover: "Change one caption — upstream clips hit 0ms CAS cache." },
+          { index: 2, durationSec: 4.5, visual: "Split-screen before/after timeline conform", voiceover: "Change one caption — unchanged upstream clips can be reused." },
           { index: 3, durationSec: 3.5, visual: "Final 9:16 deliverable with bold title card", voiceover: "Ship 40 localized ads before lunch." },
         ],
         callToAction: "Run locally with NodeReel",
@@ -157,7 +163,8 @@ export const AI_NODES: NodeDefinition[] = [
             metadata: { model, schemaName, live: Boolean(live?.live) },
           }),
         },
-        costUsd: live?.costUsd ?? 0.018,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },
@@ -188,8 +195,10 @@ export const AI_NODES: NodeDefinition[] = [
       const premise = extractArtifactText(ctx.inputs.premise) || "A midnight ramen chef discovers a time-looping cassette tape in Neo-Tokyo.";
       const shotCount = Math.max(2, Math.min(12, Math.round(numParam(ctx.params, "shotCount", 4))));
       const tone = strParam(ctx.params, "tone", "neo-noir cinematic 35mm anamorphic");
-      const live = await invokeByok(ctx, "chat", `Write a ${shotCount}-shot script (${tone}) for: ${premise}`);
-      const shots = Array.from({ length: shotCount }, (_, idx) => ({
+      const live = await invokeByok(ctx, "structured_json",
+        `Write a ${shotCount}-shot script (${tone}) for: ${premise}`,
+        "Return a JSON object with a shots array. Each shot needs string fields shotId, title, visualPrompt, dialogue, cameraMove and a positive number durationSec.");
+      const sampleShots = () => Array.from({ length: shotCount }, (_, idx) => ({
         shotId: `S${String(idx + 1).padStart(2, "0")}`,
         title: idx === 0 ? "Opening Hook" : idx === shotCount - 1 ? "Cliffhanger Reveal" : `Escalation Beat ${idx}`,
         durationSec: idx === 0 ? 3.5 : 4.0,
@@ -202,9 +211,12 @@ export const AI_NODES: NodeDefinition[] = [
               : `Beat ${idx + 1}: tension tightens as rain hits the neon window.`,
         cameraMove: idx % 2 === 0 ? "slow dolly-in" : "handheld tracking pan",
       }));
-      const scriptText =
-        live?.text ??
-        shots
+      const shots = live ? (live.json as { shots?: ReturnType<typeof sampleShots> }).shots : sampleShots();
+      if (!Array.isArray(shots) || shots.length !== shotCount || shots.some((s) =>
+        !s || !Number.isFinite(s.durationSec) || s.durationSec <= 0 ||
+        [s.shotId, s.title, s.visualPrompt, s.dialogue, s.cameraMove].some((v) => typeof v !== "string")
+      )) throw new Error("The model returned an incomplete shot list.");
+      const scriptText = shots
           .map(
             (s) =>
               `[${s.shotId} · ${s.durationSec}s · ${s.cameraMove}] ${s.title}\nVISUAL: ${s.visualPrompt}\nVO: "${s.dialogue}"`
@@ -242,7 +254,8 @@ export const AI_NODES: NodeDefinition[] = [
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.028,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },
@@ -283,6 +296,30 @@ export const AI_NODES: NodeDefinition[] = [
       const seed = numParam(ctx.params, "seed", 42);
       const model = strParam(ctx.params, "model", "gpt-image-1");
       const live = await invokeByok(ctx, "image_generate", prompt);
+      if (live) {
+        if (!live.imageBytes?.length || !ctx.artifactWriter || !ctx.mediaExecutor?.inspectSource) {
+          throw new Error("Image generation requires an inline PNG response and the local Studio runtime.");
+        }
+        const saved = await ctx.artifactWriter.saveAsset("image.png", live.imageBytes, "image/png", ctx.cacheKey, ctx.signal);
+        const info = await ctx.mediaExecutor.inspectSource(saved.filePath, ctx.signal);
+        if (info.mimeType !== "image/png" || !info.width || !info.height) {
+          throw new Error("The provider did not deliver a readable PNG.");
+        }
+        return {
+          verified: true,
+          costUsd: live.costUsd,
+          outputs: {
+            image: makeArtifact({
+              type: "image", mimeType: info.mimeType, filePath: info.filePath, byteSize: info.byteSize,
+              data: { model, prompt, width: info.width, height: info.height, live: true },
+              preview: {
+                kind: "image", summary: `${model} · ${info.width}×${info.height}`,
+                resolution: `${info.width}×${info.height}`, badge: "LIVE IMG",
+              },
+            }),
+          },
+        };
+      }
       const dims = aspect === "9:16" ? { w: 720, h: 1280 } : aspect === "1:1" ? { w: 1024, h: 1024 } : { w: 1280, h: 720 };
       const svgDataUrl = buildMediaPreviewSvg({
         title: `IMG · ${model}`,
@@ -305,20 +342,20 @@ export const AI_NODES: NodeDefinition[] = [
               width: dims.w,
               height: dims.h,
               aspect,
-              mediaUrl: live?.mediaUrl,
               svgDataUrl,
-              live: Boolean(live?.live),
+              live: false,
             },
             preview: {
               kind: "image",
               summary: `${model} · ${dims.w}×${dims.h} · seed ${seed}`,
               resolution: `${dims.w}×${dims.h}`,
-              badge: live?.live ? "LIVE IMG" : "KEYFRAME",
+              badge: "KEYFRAME",
               svgDataUrl,
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.04,
+        verified: false,
+        costUsd: 0,
       };
     },
   },
@@ -374,7 +411,8 @@ export const AI_NODES: NodeDefinition[] = [
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.045,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },
@@ -443,7 +481,8 @@ export const AI_NODES: NodeDefinition[] = [
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.12,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },
@@ -493,7 +532,8 @@ export const AI_NODES: NodeDefinition[] = [
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.015,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },
@@ -531,7 +571,7 @@ export const AI_NODES: NodeDefinition[] = [
           "",
           "2",
           "00:00:03,200 --> 00:00:06,800",
-          "With SHA-256 content-addressed caching, unchanged upstream nodes return in 0ms.",
+          "With SHA-256 content-addressed caching, unchanged upstream nodes can be reused.",
           "",
           "3",
           "00:00:06,800 --> 00:00:10,500",
@@ -567,7 +607,8 @@ export const AI_NODES: NodeDefinition[] = [
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.01,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },
@@ -618,7 +659,8 @@ export const AI_NODES: NodeDefinition[] = [
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.016,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },
@@ -664,7 +706,8 @@ export const AI_NODES: NodeDefinition[] = [
             },
           }),
         },
-        costUsd: live?.costUsd ?? 0.006,
+        verified: !!live,
+        costUsd: live?.costUsd ?? 0,
       };
     },
   },

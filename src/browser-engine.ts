@@ -84,7 +84,7 @@ export interface BrowserStudioSnapshot {
 
 /**
  * Stateful Browser Studio Runtime mirroring the local HTTP/SQLite runtime contract
- * 100% locally in browser RAM with zero network calls (`0 B` cloud upload).
+ * Offline previews use browser memory and do not invoke Node.js media or BYOK executors.
  */
 export class BrowserStudioEngine {
   public readonly cas = new MemoryCasStore();

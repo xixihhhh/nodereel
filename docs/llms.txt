@@ -1,34 +1,36 @@
-# NodeReel v0.1.0 — Local-First Multimodal Node Workflow OS
+# NodeReel v0.2.0 — Local-First Multimodal Node Workflow OS
 
-> Open-source, local-first multimodal node workflow OS (Weavy/Flora × ComfyUI × n8n for Video, Audio & AI Creators). 60fps infinite canvas, SQLite + SHA-256 content-addressed artifact cache (CAS), 42 production nodes (14 local FFmpeg + 10 BYOK multimodal AI + 18 data/control-flow/ecosystem nodes), CSV batch matrix fan-out with resume, DaVinci Resolve FCPXML v1.10 & shot-manifest v1.0 export, CLI, and 10-tool stdio MCP server.
+> NodeReel is a typed workflow editor and local execution engine with 42 nodes, 14 FFmpeg operations, SHA-256 file checks, SQLite receipts, CLI and 10 MCP tools.
 
 ## Links
-- Live Offline PWA Studio (0 B cloud upload): https://xixihhhh.github.io/nodereel/
+- Browser preview PWA: https://xixihhhh.github.io/nodereel/
 - GitHub Repository: https://github.com/xixihhhh/nodereel
 - Releases & Tarballs: https://github.com/xixihhhh/nodereel/releases
-- Official CLI Tarball (v0.1.0): https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz
+- Official CLI Tarball (v0.2.0): https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz
 - Homebrew Formula: `brew install xixihhhh/tap/nodereel`
 - Chinese Documentation: https://github.com/xixihhhh/nodereel/blob/main/README.zh-CN.md
 
 ## Architecture & Capabilities
-- **Dual-Mode 60fps Infinite Node Canvas**: Auto-detects `nodereel studio` local server (`/api/health` -> real SQLite persistence, SSE live execution stream, real local FFmpeg + on-disk SHA-256 CAS) OR runs 100% offline in browser RAM on GitHub Pages with `0 B` cloud upload.
+- Browser and dry runs execute sample graphs. The browser resource panel cannot observe server-side BYOK calls or measure upload bytes. Use local Studio or the CLI with ffmpeg and ffprobe to produce files.
 - **Typed Multimodal Port System**: 9 data types (`text`, `image`, `video`, `audio`, `subtitle`, `timeline`, `table`, `json`, `any`) with deterministic compatibility checking (`canConnectPorts`), Kahn + DFS cycle path detection, topological parallel layer execution, subgraph expansion (`flow.subgraph`), and partial re-execution (`--from-node`).
-- **SHA-256 Content-Addressed Cache (CAS) + SQLite Workspace**: Cache key derived from `{ nodeType, nodeVersion, normalizedParams, upstreamArtifactHashes }`. Unchanged upstream nodes hit `CACHE HIT (0ms, $0.00)` automatically across repeated runs and CSV batch matrices, tracking hit rate % and cumulative USD saved in `.nodereel/workspace.sqlite` (`projects`, `workflows`, `runs`, `node_runs`, `cas_artifacts`, `batch_runs`).
-- **42 Production Nodes across 7 Categories**:
+- Each node returns executionMode (real, simulated, cached) and verified. Only verified runs and cache hits count towards reported charges and savings. Sources and outputs carry fileSha256. A changed, missing or corrupt file invalidates reuse. Batch resume uses row and variant content.
+- **42 typed nodes across 7 categories**:
   - Inputs (3): `input.text`, `input.media`, `input.csv_batch`
-  - Multimodal AI / BYOK (10): `llm.prompt`, `llm.structured_json`, `llm.script_writer`, `image.generate`, `image.edit`, `video.generate`, `tts.synthesize`, `asr.transcribe`, `vision.analyze`, `prompt.expand`
+  - Configured BYOK (5) includes llm.prompt, llm.structured_json, llm.script_writer, image.generate (inline PNG) and prompt.expand.
+  - Offline AI demos (5) include image.edit, video.generate, tts.synthesize, asr.transcribe and vision.analyze. These produce no verified media.
   - Video FFmpeg (9): `video.trim`, `video.concat`, `video.resize_crop`, `video.speed`, `video.burn_subtitles`, `video.overlay_pip`, `video.chroma_key`, `video.extract_audio`, `video.probe`
   - Audio & Image (5): `audio.normalize_lufs`, `audio.mix_duck`, `audio.silence_cut`, `image.compose_grid`, `image.watermark`
   - Data & Control Flow (9): `data.json_map`, `data.template`, `data.merge_rows`, `data.filter`, `flow.branch_if`, `flow.switch`, `flow.merge`, `flow.delay`, `flow.subgraph`
-  - Ecosystem Interop (4): `ecosystem.shot_manifest`, `ecosystem.cutbridge_fcpxml`, `ecosystem.thumblab_audit`, `ecosystem.hotclip_score`
+  - Local timeline export (2) includes ecosystem.shot_manifest and ecosystem.cutbridge_fcpxml. Offline demos (2) include ecosystem.thumblab_audit and ecosystem.hotclip_score. They cannot approve a delivery.
   - Outputs (2): `output.save_asset`, `output.zip_bundle`
-- **5 Built-in Templates**: `ai-short-drama`, `ecommerce-batch-ads`, `podcast-to-vertical-reels`, `multilingual-dub-burnin`, `ab-thumbnail-cover-factory`.
+- The five templates include preview steps. For a real MP4 and ZIP, run examples/local-delivery.nodereel.json with input.mp4 in your working directory.
+- **5 example workflows**: `ai-short-drama`, `ecommerce-batch-ads`, `podcast-to-vertical-reels`, `multilingual-dub-burnin`, `ab-thumbnail-cover-factory`.
 - **10-Tool Stdio MCP Server (`nodereel mcp`)**: `list_nodes`, `list_templates`, `validate_workflow`, `run_workflow`, `run_batch_matrix`, `get_run_history`, `get_cache_stats`, `prune_cache`, `export_shot_manifest`, `export_fcpxml`.
 
 ## CLI Quickstart (Node.js >= 20)
 - `brew install xixihhhh/tap/nodereel`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel studio --port 4180`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel run ai-short-drama --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel cache stats`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.1.0/nodereel-0.1.0.tgz nodereel mcp`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel studio --port 4180`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ai-short-drama --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel cache stats`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.2.0/nodereel-0.2.0.tgz nodereel mcp`

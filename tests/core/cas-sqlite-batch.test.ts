@@ -72,13 +72,14 @@ describe("Content-Addressed Artifact Cache (CAS) & Partial Re-Execution", () => 
     expect(run1.status).toBe("completed");
     expect(run1.cacheHits).toBe(0);
     expect(run1.cacheMisses).toBe(AI_SHORT_DRAMA_TEMPLATE.nodes.length);
-    expect(run1.costUsd).toBeGreaterThan(0.2);
+    expect(run1.costUsd).toBe(0);
+    expect(run1.nodeRuns.every((n) => n.executionMode === "simulated" && !n.verified)).toBe(true);
 
     // Verify CAS artifact files exist on disk
     const firstKey = run1.nodeRuns[0]!.cacheKey;
     expect(existsSync(join(dir, "cas", `${firstKey}.json`))).toBe(true);
 
-    // 2nd identical run: 100% cache hit, $0.00 cost, exact USD saved
+    // 2nd identical run: 100% cache hit, $0.00 cost and savings for dry runs
     const run2 = await ws.runWorkflow(AI_SHORT_DRAMA_TEMPLATE, { dryRun: true });
     expect(run2.status).toBe("completed");
     expect(run2.cacheHits).toBe(AI_SHORT_DRAMA_TEMPLATE.nodes.length);

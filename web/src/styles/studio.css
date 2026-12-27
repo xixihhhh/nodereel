@@ -152,6 +152,19 @@ body,
   min-width: 0;
 }
 
+.nr-topbar-group:first-child {
+  flex: 1 1 auto;
+}
+
+.nr-topbar-group:last-child {
+  flex: 0 0 auto;
+}
+
+.nr-topbar .nr-select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
 .nr-brand {
   display: flex;
   align-items: center;
@@ -777,6 +790,20 @@ body,
   border: 1px solid rgba(59, 130, 246, 0.35);
 }
 
+.nr-status-chip.preview,
+.nr-micro-tag.demo {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.nr-run-error {
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: #fca5a5;
+}
+
 .nr-status-chip.failed {
   background: var(--signal-danger-dim);
   color: #fca5a5;
@@ -1023,6 +1050,10 @@ body,
 }
 
 .nr-toast.error {
+  background: #40191b;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
   border-color: rgba(239, 68, 68, 0.55);
   color: #fecaca;
 }
@@ -1330,6 +1361,24 @@ body,
 
 .nr-desktop-only {
   display: inline-flex;
+}
+
+@media (min-width: 900px) and (max-width: 1199px) {
+  .nr-topbar .nr-btn.nr-desktop-only {
+    width: 30px;
+    padding: 0;
+  }
+
+  .nr-topbar .nr-btn.nr-desktop-only span,
+  .nr-brand-ver {
+    display: none;
+  }
+}
+
+@media (max-width: 399px) {
+  .nr-brand-title {
+    display: none;
+  }
 }
 
 @media (max-width: 899px) {

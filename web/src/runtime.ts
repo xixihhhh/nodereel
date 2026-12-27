@@ -3,7 +3,7 @@
  *   1) Local Runtime Mode: auto-detects `nodereel studio` via `/api/health` (`mode: "local"`),
  *      streaming live SSE events + persisting runs/workflows/CAS to real local SQLite + FFmpeg.
  *   2) Offline Browser Studio Mode: executes `@nodereel/browser`'s `BrowserStudioEngine`
- *      100% locally in browser RAM + localStorage snapshot with 0 B cloud upload!
+ *      in browser RAM + localStorage with simulated previews.
  */
 
 import {
@@ -30,7 +30,6 @@ export interface RuntimeHealthInfo {
 }
 
 export interface PrivacyAuditState {
-  uploadedBytes: number;
   externalRequests: number;
   sameOriginRequests: number;
 }
@@ -51,7 +50,7 @@ export class StudioRuntime {
   public mode: StudioRuntimeMode = "browser";
   public health: RuntimeHealthInfo = {
     mode: "browser",
-    version: "0.1.0",
+    version: "0.2.0",
     ffmpegAvailable: false,
   };
   private browserEngine = new BrowserStudioEngine();
@@ -102,7 +101,7 @@ export class StudioRuntime {
     // Never probe remote hosts or when browser is offline (guarantees 0 console errors & 0 external requests)
     if ((!isLocalHost && !forceLocal) || navigator.onLine === false) {
       this.mode = "browser";
-      this.health = { mode: "browser", version: "0.1.0", ffmpegAvailable: false };
+      this.health = { mode: "browser", version: "0.2.0", ffmpegAvailable: false };
       return this.health;
     }
 
@@ -126,7 +125,7 @@ export class StudioRuntime {
           this.mode = "local";
           this.health = {
             mode: "local",
-            version: data.version ?? "0.1.0",
+            version: data.version ?? "0.2.0",
             ffmpegAvailable: Boolean(data.ffmpegAvailable),
             workspaceDir: data.workspaceDir,
           };
@@ -140,7 +139,7 @@ export class StudioRuntime {
     }
 
     this.mode = "browser";
-    this.health = { mode: "browser", version: "0.1.0", ffmpegAvailable: false };
+    this.health = { mode: "browser", version: "0.2.0", ffmpegAvailable: false };
     return this.health;
   }
 
@@ -269,7 +268,7 @@ export class StudioRuntime {
           workflow,
           dryRun: false,
           fromNodeId: options.fromNodeId,
-          simulatedNodeDelayMs: options.simulatedNodeDelayMs ?? 45,
+          simulatedNodeDelayMs: options.simulatedNodeDelayMs ?? 0,
           async: true,
         }),
       });
@@ -372,7 +371,7 @@ export class StudioRuntime {
 }
 
 /**
- * Live PerformanceObserver privacy monitor proving `0 B` external uploads in offline mode.
+ * Browser Resource Timing cannot measure upload bytes or server-side provider calls.
  */
 export function startPrivacyObserver(onUpdate: (audit: PrivacyAuditState) => void): () => void {
   if (typeof window === "undefined" || typeof performance === "undefined") {
@@ -397,7 +396,6 @@ export function startPrivacyObserver(onUpdate: (audit: PrivacyAuditState) => voi
       }
     }
     onUpdate({
-      uploadedBytes: 0,
       externalRequests,
       sameOriginRequests,
     });

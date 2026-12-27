@@ -83,7 +83,7 @@ describe("NodeReel Studio Canvas Geometry & Undo/Redo Stack", () => {
 });
 
 describe("NodeReel Offline BrowserStudioEngine Parity & CAS Cache", () => {
-  it("proves 1st run MISS -> 2nd run 100% CAS CACHE HIT + $ saved + partial fromNodeId re-run", async () => {
+  it("proves 1st run MISS -> 2nd run 100% CAS CACHE HIT + no simulated savings + partial fromNodeId re-run", async () => {
     const engine = new BrowserStudioEngine();
     const run1 = await engine.runWorkflow(AI_SHORT_DRAMA_TEMPLATE, { dryRun: true });
     expect(run1.status).toBe("completed");
@@ -94,7 +94,8 @@ describe("NodeReel Offline BrowserStudioEngine Parity & CAS Cache", () => {
     expect(run2.status).toBe("completed");
     expect(run2.cacheHits).toBe(AI_SHORT_DRAMA_TEMPLATE.nodes.length);
     expect(run2.cacheMisses).toBe(0);
-    expect(run2.costSavedUsd).toBeGreaterThan(0.1);
+    expect(run2.costSavedUsd).toBe(0);
+    expect(run2.verified).toBe(false);
 
     // Partial re-run from `burn_captions` keeps upstream nodes cached
     const run3 = await engine.runWorkflow(AI_SHORT_DRAMA_TEMPLATE, {
@@ -108,7 +109,8 @@ describe("NodeReel Offline BrowserStudioEngine Parity & CAS Cache", () => {
     const stats = await engine.getCacheStats();
     expect(stats.totalArtifacts).toBeGreaterThanOrEqual(12);
     expect(stats.hitRate).toBeGreaterThan(0.5);
-    expect(stats.cumulativeCostSavedUsd).toBeGreaterThan(0.2);
+    expect(stats.cumulativeCostSavedUsd).toBe(0);
+    expect(stats.totalBytes).toBeLessThan(1_000_000); // No virtual movie sizes in memory usage.
 
     await engine.clearCache();
     const cleared = await engine.getCacheStats();
@@ -134,10 +136,10 @@ describe("NodeReel Offline BrowserStudioEngine Parity & CAS Cache", () => {
     });
     expect(batch2.status).toBe("completed");
     expect(batch2.cacheHits).toBeGreaterThanOrEqual(42);
-    expect(batch2.costSavedUsd).toBeGreaterThan(0);
+    expect(batch2.costSavedUsd).toBe(0);
   });
 
-  it("exposes all 42 production nodes in the browser bundle", () => {
+  it("exposes all 42 typed nodes in the browser bundle", () => {
     expect(listNodeMetadata().length).toBeGreaterThanOrEqual(42);
   });
 });
@@ -187,7 +189,7 @@ describe("Bilingual i18n, WebView Guard & Built PWA Integrity", () => {
     expect(JSON.stringify(manifest.file_handlers)).toContain(".nodereel.json");
 
     const swText = readFileSync(join(DOCS_DIR, "sw.js"), "utf8");
-    expect(swText).toContain("nodereel-pwa-v0.1.0");
+    expect(swText).toContain("nodereel-pwa-v0.2.0");
     expect(swText).toContain("./app/index.js");
     expect(swText).toContain("./app/index.css");
     expect(swText).toContain("status: 503");

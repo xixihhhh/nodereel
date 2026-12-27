@@ -23,7 +23,7 @@ import { startMcpStdioServer } from "../mcp/server.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 import { startStudioServer } from "../server/index.js";
 
-export const CLI_VERSION = "0.1.0";
+export const CLI_VERSION = "0.2.0";
 
 const HELP_TEXT = `NodeReel v${CLI_VERSION} — Local-First Multimodal Node Workflow OS
 
@@ -31,10 +31,10 @@ Usage:
   nodereel studio [options]                   Start Local Studio HTTP + SSE server (default :4180)
   nodereel run <workflow.json|id> [options]   Execute workflow DAG or CSV batch matrix
   nodereel validate <workflow.json|id>        Validate port types and detect graph cycles
-  nodereel nodes [--category <cat>] [--json]  List all 42+ production nodes
+  nodereel nodes [--category <cat>] [--json]  List 42 nodes and execution capabilities
   nodereel cache stats [--json]               Inspect SHA-256 CAS cache analytics & $ saved
   nodereel cache prune [--all|--max-age-days N|--max-bytes N]
-  nodereel templates [--export <id> <out>]    List or export 5 built-in production templates
+  nodereel templates [--export <id> <out>]    List or export 5 example workflows
   nodereel mcp [--workspace .nodereel]        Start 10-tool stdio MCP JSON-RPC 2.0 server
   nodereel --version                          Print version (${CLI_VERSION})
   nodereel --help                             Show this help message
@@ -115,9 +115,9 @@ export async function runCli(argv: string[]): Promise<number> {
     if (asJson) {
       process.stdout.write(`${JSON.stringify({ count: nodes.length, nodes }, null, 2)}\n`);
     } else {
-      process.stdout.write(`NodeReel Production Nodes (${nodes.length})\n`);
+      process.stdout.write(`NodeReel Nodes (${nodes.length})\n`);
       for (const n of nodes) {
-        const costTag = n.estimatedCostUsd > 0 ? `$${n.estimatedCostUsd.toFixed(3)}` : "local";
+        const costTag = n.capability === "media" ? "FFmpeg" : n.capability === "byok" ? "BYOK" : n.capability ?? "local";
         process.stdout.write(`  ${n.type.padEnd(28)} [${n.category.padEnd(11)}] ${costTag.padEnd(7)} ${n.labelEn}\n`);
       }
     }
@@ -227,8 +227,11 @@ export async function runCli(argv: string[]): Promise<number> {
             `hits=${run.cacheHits} misses=${run.cacheMisses} · cost=$${run.costUsd.toFixed(4)} saved=$${run.costSavedUsd.toFixed(4)}\n`
         );
         for (const nr of run.nodeRuns) {
-          const tag = nr.cacheHit ? "CACHE HIT (0ms, $0.00)" : `${nr.status.toUpperCase()} (${nr.durationMs}ms)`;
-          process.stdout.write(`  - ${nr.nodeId.padEnd(20)} ${nr.nodeType.padEnd(26)} ${tag}\n`);
+          const tag = `${nr.status.toUpperCase()} [${nr.executionMode}, ${nr.verified ? "verified" : "unverified"}] ${nr.durationMs}ms`;
+          process.stdout.write(`  - ${nr.nodeId.padEnd(20)} ${nr.nodeType.padEnd(26)} ${tag}${nr.error ? " · " + nr.error : ""}\n`);
+          for (const asset of Object.values(nr.outputs ?? {})) {
+            if (asset.filePath && asset.fileSha256) process.stdout.write(`    ${asset.filePath}  sha256=${asset.fileSha256}\n`);
+          }
         }
       }
       return run.status === "completed" ? 0 : 1;

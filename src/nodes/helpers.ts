@@ -261,13 +261,13 @@ export function extractMediaInfo(artifact?: ArtifactValue): {
   const durationSec =
     typeof data.durationSec === "number"
       ? data.durationSec
-      : artifact?.preview.durationSec ?? 12;
-  const fps = typeof data.fps === "number" ? data.fps : artifact?.preview.fps ?? 30;
-  const lufs = typeof data.lufs === "number" ? data.lufs : artifact?.preview.lufs ?? -16;
+      : artifact?.preview?.durationSec ?? 12;
+  const fps = typeof data.fps === "number" ? data.fps : artifact?.preview?.fps ?? 30;
+  const lufs = typeof data.lufs === "number" ? data.lufs : artifact?.preview?.lufs ?? -16;
   const title =
     typeof data.title === "string"
       ? data.title
-      : artifact?.preview.summary ?? "media_clip";
+      : artifact?.preview?.summary ?? "media_clip";
   return {
     filePath: artifact?.filePath ?? (typeof data.filePath === "string" ? data.filePath : undefined),
     durationSec,

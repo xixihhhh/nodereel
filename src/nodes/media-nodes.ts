@@ -34,15 +34,21 @@ async function maybeRunRealFfmpeg(
     | "image.compose_grid"
     | "image.watermark"
 ) {
-  if (ctx.dryRun || !ctx.mediaExecutor) return null;
-  const available = await ctx.mediaExecutor.isAvailable();
-  if (!available) return null;
-  return ctx.mediaExecutor.execute({
+  if (ctx.dryRun) return null;
+  if (!ctx.mediaExecutor || !(await ctx.mediaExecutor.isAvailable())) {
+    throw new Error("Install ffmpeg and ffprobe, then run this workflow locally.");
+  }
+  const result = await ctx.mediaExecutor.execute({
     operation,
+    signal: ctx.signal,
     inputs: { ...ctx.inputs, ...ctx.inputLists },
     params: ctx.params,
     cacheKey: ctx.cacheKey,
   });
+  if (!result?.executedRealFfmpeg || (operation === "video.probe" ? !result.probe : !result.outputPath)) {
+    throw new Error(`No media was produced by ${operation}. Check the local source files.`);
+  }
+  return result;
 }
 
 function aspectFromSize(w: number, h: number): "16:9" | "9:16" | "1:1" | "4:3" {
@@ -72,7 +78,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
       { key: "reencode", labelEn: "Accurate Re-encode", labelZh: "精确重编码", type: "boolean", defaultValue: true },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
-      const startSec = numParam(ctx.params, "startSec", 0);
+      const startSec = Math.max(0, numParam(ctx.params, "startSec", 0));
       const endSec = Math.max(startSec + 0.1, numParam(ctx.params, "endSec", 8));
       const base = extractMediaInfo(ctx.inputs.video);
       const real = await maybeRunRealFfmpeg(ctx, "video.trim");
@@ -107,7 +113,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               resolution: `${width}×${height}`,
               fps,
               badge: real?.executedRealFfmpeg ? "FFMPEG REAL" : "FFMPEG READY",
-              svgDataUrl: buildMediaPreviewSvg({
+              svgDataUrl: real ? undefined : buildMediaPreviewSvg({
                 title: "VIDEO TRIM",
                 subtitle: `${startSec}s -> ${endSec}s · ${width}x${height} @ ${fps}fps`,
                 accent: "#FF4D2E",
@@ -158,7 +164,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
       const clips = [...(ctx.inputLists.clips ?? []), ...(ctx.inputLists.videoB ?? [])];
       const infos = clips.length > 0 ? clips.map((c) => extractMediaInfo(c)) : [extractMediaInfo(undefined)];
       const transition = strParam(ctx.params, "transition", "cut");
-      const transitionSec = numParam(ctx.params, "transitionSec", 0.4);
+      const transitionSec = Math.max(0, Math.min(3, numParam(ctx.params, "transitionSec", 0.4)));
       const real = await maybeRunRealFfmpeg(ctx, "video.concat");
       const rawDur = infos.reduce((s, i) => s + i.durationSec, 0);
       const overlap = transition === "cut" ? 0 : Math.max(0, infos.length - 1) * transitionSec;
@@ -191,7 +197,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               resolution: `${width}×${height}`,
               fps,
               badge: `${infos.length} CLIPS`,
-              svgDataUrl: buildMediaPreviewSvg({
+              svgDataUrl: real ? undefined : buildMediaPreviewSvg({
                 title: "VIDEO CONCAT",
                 subtitle: `${infos.length} clips · ${durationSec}s · ${transition}`,
                 accent: "#FF4D2E",
@@ -228,10 +234,10 @@ export const MEDIA_NODES: NodeDefinition[] = [
         type: "select",
         defaultValue: "9:16",
         options: [
-          { value: "9:16", labelEn: "9:16 Vertical (1080×1920)", labelZh: "9:16 竖屏 (1080×1920)" },
-          { value: "16:9", labelEn: "16:9 Widescreen (1920×1080)", labelZh: "16:9 横屏 (1920×1080)" },
-          { value: "1:1", labelEn: "1:1 Square (1080×1080)", labelZh: "1:1 方屏 (1080×1080)" },
-          { value: "4:3", labelEn: "4:3 Classic (1440×1080)", labelZh: "4:3 经典 (1440×1080)" },
+          { value: "9:16", labelEn: "9:16 Vertical (360×640)", labelZh: "9:16 竖屏 (360×640)" },
+          { value: "16:9", labelEn: "16:9 Widescreen (640×360)", labelZh: "16:9 横屏 (640×360)" },
+          { value: "1:1", labelEn: "1:1 Square (480×480)", labelZh: "1:1 方屏 (480×480)" },
+          { value: "4:3", labelEn: "4:3 Classic (640×480)", labelZh: "4:3 经典 (640×480)" },
         ],
       },
       {
@@ -251,12 +257,12 @@ export const MEDIA_NODES: NodeDefinition[] = [
       const fitMode = strParam(ctx.params, "fitMode", "cover");
       const dims =
         aspect === "9:16"
-          ? { w: 1080, h: 1920 }
+          ? { w: 360, h: 640 }
           : aspect === "1:1"
-            ? { w: 1080, h: 1080 }
+            ? { w: 480, h: 480 }
             : aspect === "4:3"
-              ? { w: 1440, h: 1080 }
-              : { w: 1920, h: 1080 };
+              ? { w: 640, h: 480 }
+              : { w: 640, h: 360 };
       const base = extractMediaInfo(ctx.inputs.video);
       const real = await maybeRunRealFfmpeg(ctx, "video.resize_crop");
       const width = real?.width ?? dims.w;
@@ -286,7 +292,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               resolution: `${width}×${height}`,
               fps: real?.fps ?? base.fps,
               badge: aspect,
-              svgDataUrl: buildMediaPreviewSvg({
+              svgDataUrl: real ? undefined : buildMediaPreviewSvg({
                 title: "RESIZE / CROP",
                 subtitle: `${width}x${height} · ${fitMode} · ${durationSec}s`,
                 accent: "#FF4D2E",
@@ -349,7 +355,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               resolution: `${real?.width ?? base.width}×${real?.height ?? base.height}`,
               fps: real?.fps ?? base.fps,
               badge: `${factor}×`,
-              svgDataUrl: buildMediaPreviewSvg({
+              svgDataUrl: real ? undefined : buildMediaPreviewSvg({
                 title: "VIDEO SPEED",
                 subtitle: `${factor}x · ${durationSec}s · pitch=${preservePitch ? "lock" : "raw"}`,
                 accent: "#FF4D2E",
@@ -402,9 +408,9 @@ export const MEDIA_NODES: NodeDefinition[] = [
       const marginBottom = numParam(ctx.params, "marginBottom", 96);
       const stylePreset = strParam(ctx.params, "stylePreset", "cinema_gold");
       const subText = extractArtifactText(ctx.inputs.subtitle);
-      const cueCount = Math.max(1, (subText.match(/-->/g) ?? []).length);
       const base = extractMediaInfo(ctx.inputs.video);
       const real = await maybeRunRealFfmpeg(ctx, "video.burn_subtitles");
+      const cueCount = Number(real?.metadata?.cueCount ?? Math.max(1, (subText.match(/-->/g) ?? []).length));
       return {
         outputs: {
           video: makeArtifact({
@@ -431,7 +437,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               resolution: `${real?.width ?? base.width}×${real?.height ?? base.height}`,
               fps: real?.fps ?? base.fps,
               badge: `${cueCount} CUES`,
-              svgDataUrl: buildMediaPreviewSvg({
+              svgDataUrl: real ? undefined : buildMediaPreviewSvg({
                 title: "BURN SUBTITLES",
                 subtitle: `${cueCount} cues · ${stylePreset} · ${fontSize}px`,
                 accent: "#EAB308",
@@ -511,7 +517,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               durationSec: real?.durationSec ?? base.durationSec,
               resolution: `${real?.width ?? base.width}×${real?.height ?? base.height}`,
               badge: "PiP",
-              svgDataUrl: buildMediaPreviewSvg({
+              svgDataUrl: real ? undefined : buildMediaPreviewSvg({
                 title: "OVERLAY PiP",
                 subtitle: `${position} · scale ${Math.round(scaleRatio * 100)}%`,
                 accent: "#FF4D2E",
@@ -577,7 +583,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               durationSec: real?.durationSec ?? fg.durationSec,
               resolution: `${real?.width ?? fg.width}×${real?.height ?? fg.height}`,
               badge: "CHROMA",
-              svgDataUrl: buildMediaPreviewSvg({
+              svgDataUrl: real ? undefined : buildMediaPreviewSvg({
                 title: "CHROMA KEY",
                 subtitle: `key=${keyColor} · sim=${similarity} · blend=${blend}`,
                 accent: "#10B981",
@@ -639,18 +645,18 @@ export const MEDIA_NODES: NodeDefinition[] = [
               operation: "video.extract_audio",
               format,
               sampleRate,
-              channels: 2,
+              channels: real?.metadata?.channels ?? 2,
               durationSec,
-              lufs: -18.4,
+              lufs: real ? undefined : -18.4,
               executedRealFfmpeg: Boolean(real?.executedRealFfmpeg),
             },
             preview: {
               kind: "audio",
               summary: `Audio ${format.toUpperCase()} · ${sampleRate / 1000}kHz · ${durationSec}s`,
               durationSec,
-              lufs: -18.4,
+              lufs: real ? undefined : -18.4,
               badge: format.toUpperCase(),
-              waveform: seededUnitValues(`${ctx.cacheKey}:extract`, 24),
+              waveform: real ? undefined : seededUnitValues(`${ctx.cacheKey}:extract`, 24),
             },
           }),
         },
@@ -743,7 +749,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
             byteSize: real?.byteSize ?? Math.round(durationSec * 192_000),
             data: {
               operation: "audio.normalize_lufs",
-              inputLufs: base.lufs,
+              inputLufs: real ? undefined : base.lufs,
               lufs: real?.lufs ?? targetLufs,
               truePeakDb,
               durationSec,
@@ -755,7 +761,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               durationSec,
               lufs: real?.lufs ?? targetLufs,
               badge: `${targetLufs} LUFS`,
-              waveform: seededUnitValues(`${ctx.cacheKey}:lufs`, 24),
+              waveform: real ? undefined : seededUnitValues(`${ctx.cacheKey}:lufs`, 24),
             },
           }),
         },
@@ -777,7 +783,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
     usesFfmpeg: true,
     inputs: [
       { id: "voice", labelEn: "Voice Track", labelZh: "主声轨/人声", type: "audio", required: true },
-      { id: "music", labelEn: "BGM Track", labelZh: "背景音乐", type: "audio" },
+      { id: "music", labelEn: "BGM Track", labelZh: "背景音乐", type: "audio", required: true },
     ],
     outputs: [{ id: "audio", labelEn: "Mixed Audio", labelZh: "混音结果", type: "audio" }],
     params: [
@@ -802,16 +808,16 @@ export const MEDIA_NODES: NodeDefinition[] = [
               duckDb,
               musicGainDb,
               durationSec,
-              lufs: -14.2,
+              lufs: real ? undefined : -14.2,
               executedRealFfmpeg: Boolean(real?.executedRealFfmpeg),
             },
             preview: {
               kind: "audio",
               summary: `Sidechain duck ${duckDb}dB · BGM ${musicGainDb}dB · ${durationSec}s`,
               durationSec,
-              lufs: -14.2,
+              lufs: real ? undefined : -14.2,
               badge: `DUCK ${duckDb}dB`,
-              waveform: seededUnitValues(`${ctx.cacheKey}:duck`, 24),
+              waveform: real ? undefined : seededUnitValues(`${ctx.cacheKey}:duck`, 24),
             },
           }),
         },
@@ -846,8 +852,9 @@ export const MEDIA_NODES: NodeDefinition[] = [
       const base = extractMediaInfo(ctx.inputs.audio);
       const real = await maybeRunRealFfmpeg(ctx, "audio.silence_cut");
       const trimmedSec = real?.durationSec ?? Number((base.durationSec * 0.82).toFixed(2));
-      const savedSec = Number(Math.max(0, base.durationSec - trimmedSec).toFixed(2));
-      const segments = [
+      const originalSec = Number(real?.metadata?.originalSec ?? base.durationSec);
+      const savedSec = Number(Math.max(0, originalSec - trimmedSec).toFixed(2));
+      const segments = Array.isArray(real?.metadata?.segments) ? real.metadata.segments : [
         { startSec: 0, endSec: Number((trimmedSec * 0.38).toFixed(2)), label: "Hook" },
         { startSec: Number((trimmedSec * 0.38).toFixed(2)), endSec: Number((trimmedSec * 0.74).toFixed(2)), label: "Core Point" },
         { startSec: Number((trimmedSec * 0.74).toFixed(2)), endSec: trimmedSec, label: "CTA" },
@@ -863,7 +870,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
               operation: "audio.silence_cut",
               thresholdDb,
               minSilenceSec,
-              originalSec: base.durationSec,
+              originalSec,
               durationSec: trimmedSec,
               removedSec: savedSec,
               executedRealFfmpeg: Boolean(real?.executedRealFfmpeg),
@@ -872,9 +879,9 @@ export const MEDIA_NODES: NodeDefinition[] = [
               kind: "audio",
               summary: `Cut -${savedSec}s dead air (${trimmedSec}s left @ ${thresholdDb}dB)`,
               durationSec: trimmedSec,
-              lufs: base.lufs,
+              lufs: real ? undefined : base.lufs,
               badge: `-${savedSec}s`,
-              waveform: seededUnitValues(`${ctx.cacheKey}:sil`, 24),
+              waveform: real ? undefined : seededUnitValues(`${ctx.cacheKey}:sil`, 24),
             },
           }),
           segments: makeArtifact({
@@ -914,16 +921,16 @@ export const MEDIA_NODES: NodeDefinition[] = [
       { key: "cellWidth", labelEn: "Cell Width", labelZh: "单格宽度", type: "number", defaultValue: 640, min: 128, max: 1920, step: 32 },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
-      const columns = Math.max(1, Math.min(4, Math.round(numParam(ctx.params, "columns", 2))));
+      const columns = Math.max(1, Math.min(ctx.dryRun ? 4 : ctx.inputLists.images?.length ?? 1, 4, Math.round(numParam(ctx.params, "columns", 2))));
       const gapPx = numParam(ctx.params, "gapPx", 12);
       const cellWidth = numParam(ctx.params, "cellWidth", 640);
       const imgs = ctx.inputLists.images ?? [];
-      const count = Math.max(4, imgs.length);
+      const count = ctx.dryRun ? Math.max(4, imgs.length) : imgs.length;
       const rows = Math.ceil(count / columns);
       const real = await maybeRunRealFfmpeg(ctx, "image.compose_grid");
       const width = real?.width ?? columns * cellWidth + (columns - 1) * gapPx;
       const height = real?.height ?? rows * Math.round(cellWidth * 0.5625) + (rows - 1) * gapPx;
-      const svgDataUrl = buildMediaPreviewSvg({
+      const svgDataUrl = real ? undefined : buildMediaPreviewSvg({
         title: `GRID ${columns}×${rows}`,
         subtitle: `${count} frames · ${width}x${height} · gap ${gapPx}px`,
         accent: "#3B82F6",
@@ -1004,7 +1011,7 @@ export const MEDIA_NODES: NodeDefinition[] = [
       const real = await maybeRunRealFfmpeg(ctx, "image.watermark");
       const width = real?.width ?? base.width;
       const height = real?.height ?? base.height;
-      const svgDataUrl = buildMediaPreviewSvg({
+      const svgDataUrl = real ? undefined : buildMediaPreviewSvg({
         title: label,
         subtitle: `Watermark @ ${corner} · opacity ${Math.round(opacity * 100)}%`,
         accent: "#3B82F6",

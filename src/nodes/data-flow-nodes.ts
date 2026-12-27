@@ -4,6 +4,7 @@
  */
 
 import type {
+  ArtifactContent,
   ArtifactValue,
   NodeDefinition,
   NodeExecutionOutput,
@@ -19,6 +20,27 @@ import {
   seededUnitValues,
   strParam,
 } from "./helpers.js";
+
+function assetContent(asset: ArtifactValue, preview: boolean): ArtifactContent {
+  if (!preview && asset.filePath) return { filePath: asset.filePath, fileSha256: asset.fileSha256 };
+  if (!preview && /^(?:video|audio|image)\//.test(asset.mimeType)) {
+    throw new Error("The media has no local file. Render or import it before exporting.");
+  }
+  return asset.text ?? (typeof asset.data === "string" ? asset.data : JSON.stringify(asset.data ?? {}, null, 2));
+}
+
+function assetExtension(asset: ArtifactValue): string {
+  if (asset.filePath) {
+    const extension = /\.([a-z0-9]{1,10})$/i.exec(asset.filePath)?.[1];
+    if (extension) return extension.toLowerCase();
+  }
+  const byMime: Record<string, string> = {
+    "video/mp4": "mp4", "audio/wav": "wav", "audio/mpeg": "mp3", "audio/mp4": "m4a",
+    "image/png": "png", "image/jpeg": "jpg", "application/zip": "zip", "text/plain": "txt",
+    "application/x-subrip": "srt", "application/xml": "fcpxml", "text/xml": "fcpxml",
+  };
+  return byMime[asset.mimeType] ?? "json";
+}
 
 function readField(obj: unknown, path: string): unknown {
   if (!path) return obj;
@@ -124,11 +146,32 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
       const width = numParam(ctx.params, "width", 1920);
       const height = numParam(ctx.params, "height", 1080);
 
+      if (!ctx.dryRun) {
+        if (!ctx.mediaExecutor?.inspectSource) throw new Error("Local media import requires ffprobe.");
+        const info = await ctx.mediaExecutor.inspectSource(filePath, ctx.signal);
+        const dimensions = info.width && info.height ? `${info.width}×${info.height}` : undefined;
+        const summary = [filePath, dimensions, info.durationSec && `${info.durationSec}s`, info.codec].filter(Boolean).join(" · ");
+        const source = makeArtifact({
+          type: info.kind,
+          mimeType: info.mimeType,
+          filePath: info.filePath,
+          byteSize: info.byteSize,
+          data: { ...info, mediaKind: info.kind },
+          preview: {
+            kind: info.kind, summary, resolution: dimensions,
+            durationSec: info.durationSec, fps: info.fps, badge: "SOURCE",
+          },
+        });
+        const outputs: Record<string, ArtifactValue> = { [info.kind]: source };
+        // An audio stream in a video is usable by FFmpeg but still belongs to the video container.
+        if (info.kind === "video" && info.hasAudio) outputs.audio = { ...source, type: "audio" };
+        return { outputs, costUsd: 0 };
+      }
+
       const commonData = { filePath, mediaKind, durationSec, width, height, fps: 30, lufs: -17.2 };
       const videoArtifact = makeArtifact({
         type: "video",
         mimeType: "video/mp4",
-        filePath,
         data: commonData,
         byteSize: Math.round(durationSec * 480_000),
         preview: {
@@ -151,7 +194,6 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
       const audioArtifact = makeArtifact({
         type: "audio",
         mimeType: "audio/wav",
-        filePath,
         data: commonData,
         byteSize: Math.round(durationSec * 192_000),
         preview: {
@@ -166,7 +208,6 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
       const imageArtifact = makeArtifact({
         type: "image",
         mimeType: "image/png",
-        filePath,
         data: commonData,
         byteSize: 210_000,
         preview: {
@@ -710,9 +751,20 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const requested = Math.max(0, numParam(ctx.params, "delayMs", 250));
-      const actualWait = ctx.dryRun ? Math.min(requested, 10) : Math.min(requested, 5000);
+      const actualWait = ctx.dryRun ? Math.min(requested, 10) : Math.min(requested, 30000);
       if (actualWait > 0) {
-        await new Promise((resolve) => setTimeout(resolve, actualWait));
+        ctx.signal?.throwIfAborted();
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            ctx.signal?.removeEventListener("abort", cancel);
+            resolve();
+          }, actualWait);
+          const cancel = () => {
+            clearTimeout(timer);
+            reject(ctx.signal?.reason);
+          };
+          ctx.signal?.addEventListener("abort", cancel, { once: true });
+        });
       }
       const forwarded =
         ctx.inputs.in ??
@@ -757,6 +809,7 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
         }
       }
 
+      if (!ctx.dryRun) throw new Error(`Subgraph "${subgraphId}" is missing or produced no output.`);
       const forwarded =
         ctx.inputs.in ??
         makeArtifact({
@@ -765,7 +818,7 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
           data: { subgraphId, status: "pass_through" },
           preview: {
             kind: "json",
-            summary: `Subgraph "${subgraphId}" completed`,
+            summary: `Subgraph "${subgraphId}" preview`,
             badge: "SUBGRAPH",
           },
         });
@@ -789,22 +842,24 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
       { key: "filename", labelEn: "Output Filename", labelZh: "输出文件名", type: "string", defaultValue: "nodereel-output.json" },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
-      const filename = strParam(ctx.params, "filename", "nodereel-output.json");
       const asset = ctx.inputs.asset;
-      const serialized =
-        asset?.text ??
-        (typeof asset?.data === "string" ? asset.data : JSON.stringify(asset?.data ?? {}, null, 2));
+      const requested = strParam(ctx.params, "filename", "nodereel-output.json");
+      const ext = asset && assetExtension(asset);
+      const filename = requested === "nodereel-output.json" && ext ? `nodereel-output.${ext}` : requested;
       const mimeType = asset?.mimeType ?? "application/json";
-
-      let filePath = asset?.filePath ?? `outputs/${filename}`;
-      let byteSize = asset?.byteSize ?? new TextEncoder().encode(serialized).length;
-
-      if (!ctx.dryRun && ctx.artifactWriter) {
-        const written = await ctx.artifactWriter.saveAsset(filename, serialized, mimeType);
+      let filePath: string | undefined;
+      let byteSize = asset?.byteSize ?? 0;
+      if (!ctx.dryRun) {
+        if (!asset || !ctx.artifactWriter) throw new Error("A local writer and a verified asset are required.");
+        const content = assetContent(asset, false);
+        const mediaExtension = /\.(mp4|mov|mkv|webm|wav|mp3|m4a|aac|flac|png|jpe?g|webp|gif|zip)$/i.exec(filename)?.[1];
+        if (mediaExtension && (!asset.filePath || mediaExtension.toLowerCase().replace("jpeg", "jpg") !== ext?.replace("jpeg", "jpg"))) {
+          throw new Error(`Cannot save this asset as .${mediaExtension}. Choose its original format or convert it first.`);
+        }
+        const written = await ctx.artifactWriter.saveAsset(filename, content, mimeType, ctx.cacheKey, ctx.signal);
         filePath = written.filePath;
         byteSize = written.byteSize;
       }
-
       const record = {
         filename,
         filePath,
@@ -824,8 +879,8 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
             text: JSON.stringify(record, null, 2),
             preview: {
               kind: "bundle",
-              summary: `Saved ${filename} (${Math.max(1, Math.round(byteSize / 1024))} KB)`,
-              badge: "SAVED",
+              summary: `${filePath ? "Saved" : "Preview"} ${filename} (${Math.max(1, Math.round(byteSize / 1024))} KB)`,
+              badge: filePath ? "SAVED" : "PREVIEW",
             },
           }),
         },
@@ -841,7 +896,7 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
     category: "output",
     labelEn: "Export ZIP Bundle",
     labelZh: "打包 ZIP 交付物",
-    descriptionEn: "Package multiple assets (video metadata, subtitles, manifests, FCPXML) into one ZIP archive.",
+    descriptionEn: "Package original media bytes, subtitles, manifests and FCPXML into one ZIP archive.",
     descriptionZh: "将多份产物（字幕、FCPXML、shot-manifest、报告等）打包为单个 ZIP 交付包。",
     estimatedCostUsd: 0,
     inputs: [
@@ -855,32 +910,18 @@ export const DATA_FLOW_NODES: NodeDefinition[] = [
     async execute(ctx): Promise<NodeExecutionOutput> {
       const bundleName = strParam(ctx.params, "bundleName", "nodereel-deliverable.zip");
       const allAssets = [...(ctx.inputLists.assets ?? []), ...(ctx.inputLists.manifest ?? [])];
-      const entries = allAssets.map((a, idx) => {
-        const ext =
-          a.mimeType.includes("xml")
-            ? "fcpxml"
-            : a.mimeType.includes("subrip")
-              ? "srt"
-              : a.mimeType.includes("plain")
-                ? "txt"
-                : "json";
-        const content =
-          a.text ?? (typeof a.data === "string" ? a.data : JSON.stringify(a.data ?? {}, null, 2));
-        return {
-          name: `artifact_${String(idx + 1).padStart(2, "0")}.${ext}`,
-          content,
-        };
-      });
-
-      let filePath = `outputs/${bundleName}`;
-      let byteSize = entries.reduce((sum, e) => sum + new TextEncoder().encode(e.content).length, 128);
-
-      if (!ctx.dryRun && ctx.artifactWriter) {
-        const created = await ctx.artifactWriter.createZipBundle(bundleName, entries);
+      const entries = allAssets.map((asset, index) => ({
+        name: `artifact_${String(index + 1).padStart(2, "0")}.${assetExtension(asset)}`,
+        content: assetContent(asset, ctx.dryRun),
+      }));
+      let filePath: string | undefined;
+      let byteSize = allAssets.reduce((sum, a) => sum + a.byteSize, 0);
+      if (!ctx.dryRun) {
+        if (!ctx.artifactWriter || entries.length === 0) throw new Error("A local writer and at least one asset are required.");
+        const created = await ctx.artifactWriter.createZipBundle(bundleName, entries, ctx.cacheKey, ctx.signal);
         filePath = created.filePath;
         byteSize = created.byteSize;
       }
-
       const payload = {
         bundleName,
         filePath,

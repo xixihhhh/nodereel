@@ -23,8 +23,8 @@ import type {
 } from "../types/graph.js";
 import { type CasStore, MemoryCasStore, estimateOutputsByteSize } from "./cas-memory.js";
 import { collectDownstream, expandSubgraphs, validateWorkflow } from "./dag.js";
-import { computeCasKey, sha256Hex } from "./hash.js";
-import { parseCsvRows } from "../nodes/helpers.js";
+import { canonicalStringify, computeCasKey, sha256Hex, verifyStoredFiles } from "./hash.js";
+import { interpolateTemplate, parseCsvRows } from "../nodes/helpers.js";
 import { NODE_REGISTRY } from "../nodes/registry.js";
 
 export interface ExecuteWorkflowOptions {
@@ -54,6 +54,7 @@ export interface BatchMatrixOptions extends Omit<ExecuteWorkflowOptions, "batchR
   rows?: Array<Record<string, unknown>>;
   variants?: BatchVariant[];
   previousBatch?: BatchMatrixRecord;
+  onRunDone?: (run: RunRecord) => void;
   onJobDone?: (job: BatchMatrixJobResult, batch: BatchMatrixRecord) => void;
   /** Optional fault-injection hook for testing resume-from-failure deterministically. */
   shouldFailJob?: (jobKey: string, attemptIndex: number) => boolean;
@@ -88,13 +89,16 @@ function normalizeNodeParams(
       }
     }
   }
+  if (node.type === "input.media" && typeof merged.filePath === "string" && batchRow) {
+    merged.filePath = interpolateTemplate(merged.filePath, { ...batchRow, ...batchVariant?.overrides });
+  }
   return merged;
 }
 
-function isBatchSensitiveNode(node: WorkflowNode): boolean {
+function isBatchSensitiveNode(node: WorkflowNode, params: Record<string, unknown>): boolean {
   if (node.type === "input.csv_batch" || node.type === "data.template") return true;
   if (node.type === "input.text") {
-    const text = typeof node.params.text === "string" ? node.params.text : "";
+    const text = typeof params.text === "string" ? params.text : "";
     return text.includes("{{");
   }
   return false;
@@ -118,19 +122,50 @@ async function runWithConcurrency<T>(
   await Promise.all(Array.from({ length: limit }, () => next()));
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  if (timeoutMs <= 0) return promise;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+class NodeTimeoutError extends Error {}
+
+async function withTimeout<T>(
+  execute: (signal: AbortSignal) => Promise<T>, timeoutMs: number, label: string, parent?: AbortSignal
+): Promise<T> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort(parent?.reason);
+  if (parent?.aborted) cancel();
+  else parent?.addEventListener("abort", cancel, { once: true });
+  const timer = timeoutMs > 0 ? setTimeout(() => {
+    controller.abort(new NodeTimeoutError(`Node "${label}" timed out after ${timeoutMs}ms`));
+  }, timeoutMs) : undefined;
+  const { signal } = controller;
   try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(`Node "${label}" timed out after ${timeoutMs}ms`)), timeoutMs);
-      }),
-    ]);
+    signal.throwIfAborted();
+    const interrupted = new Promise<never>((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+    );
+    return await Promise.race([execute(signal), interrupted]);
   } finally {
     if (timer) clearTimeout(timer);
+    parent?.removeEventListener("abort", cancel);
   }
+}
+
+// Serialize identical live work inside a workspace. Waiters re-check the completed receipt.
+const pendingKeys = new WeakMap<CasStore, Map<string, Promise<void>>>();
+async function acquireKey(cas: CasStore, key: string): Promise<() => void> {
+  const pending = pendingKeys.get(cas) ?? new Map<string, Promise<void>>();
+  pendingKeys.set(cas, pending);
+  const previous = pending.get(key);
+  let finish!: () => void;
+  const current = new Promise<void>((resolve) => { finish = resolve; });
+  pending.set(key, current);
+  if (previous) await previous;
+  return () => {
+    finish();
+    if (pending.get(key) === current) pending.delete(key);
+  };
+}
+
+function backendScope(client: AiClient | undefined, provider: string): string {
+  if (!client?.hasLiveCredentials(provider)) return "offline";
+  return client.cacheScope?.(provider) ?? provider;
 }
 
 export async function executeWorkflow(
@@ -138,8 +173,9 @@ export async function executeWorkflow(
   options: ExecuteWorkflowOptions = {}
 ): Promise<RunRecord> {
   const registry = options.registry ?? NODE_REGISTRY;
-  const cas = options.cas ?? new MemoryCasStore();
+  const cas: CasStore = options.cas ?? new MemoryCasStore();
   const dryRun = options.dryRun ?? true;
+  const fingerprint = cas.fingerprintFile ?? options.mediaExecutor?.fingerprintFile ?? options.artifactWriter?.fingerprintFile;
   const mode = options.mode ?? "browser";
   const maxConcurrency = Math.max(1, options.maxConcurrency ?? 4);
   const runId = options.runId ?? makeId("run");
@@ -163,6 +199,7 @@ export async function executeWorkflow(
       workflowId: workflow.id,
       workflowName: workflow.name,
       status: "failed",
+      verified: false,
       mode,
       dryRun,
       fromNodeId: options.fromNodeId,
@@ -181,6 +218,7 @@ export async function executeWorkflow(
       type: "run:done",
       runId,
       status: "failed",
+      verified: false,
       durationMs: failedRun.durationMs,
       cacheHits: 0,
       cacheMisses: 0,
@@ -255,6 +293,8 @@ export async function executeWorkflow(
             nodeType: node.type,
             nodeLabel,
             status: "skipped",
+            executionMode: dryRun ? "simulated" : "real",
+            verified: false,
             cacheHit: false,
             cacheKey: "",
             startedAt: ts,
@@ -266,6 +306,8 @@ export async function executeWorkflow(
           });
           emit({
             type: "node:skipped",
+            executionMode: dryRun ? "simulated" : "real",
+            verified: false,
             runId,
             nodeId,
             nodeType: node.type,
@@ -315,244 +357,319 @@ export async function executeWorkflow(
         options.batchVariant
       );
       const casParams: Record<string, unknown> = { ...normalizedParams };
-      if (isBatchSensitiveNode(node)) {
+      if (isBatchSensitiveNode(node, normalizedParams)) {
         if (options.batchRow) casParams.__batchRow = options.batchRow;
         if (options.batchVariant) casParams.__batchVariant = options.batchVariant;
       }
 
-      const cacheKey = computeCasKey({
+      const provider = String(normalizedParams.provider ?? "openai");
+      const providerScope = def.requiresByok && !dryRun ? backendScope(options.aiClient, provider) : undefined;
+      const simulatedInput = Object.values(inputLists).flat().some((input) => input.verified === false);
+      const preview = dryRun || simulatedInput || def.capability === "demo" || providerScope === "offline";
+      const plannedMode = preview ? "simulated" : "real";
+      let sourceSha256: string | undefined;
+      let inputError: Error | undefined;
+      const nodeStartMs = Date.now();
+      if (!dryRun) {
+        const missing = def.inputs.find((p) => p.required && !inputs[p.id]);
+        if (missing) inputError = new Error(`Missing required input: ${missing.id}`);
+        if (node.type === "input.media") {
+          try {
+            if (!fingerprint) throw new Error("Local file access is required. Start NodeReel Studio locally.");
+            const source = String(normalizedParams.filePath ?? "");
+            if (!source) throw new Error("Choose a local media file.");
+            sourceSha256 = (await fingerprint(source)).sha256;
+          } catch (err) {
+            inputError = new Error(`Cannot read media file "${String(normalizedParams.filePath)}": ${err instanceof Error ? err.message : err}`);
+          }
+        }
+      }
+      const keyFor = (executionMode: "real" | "simulated") => computeCasKey({
         nodeType: def.type,
         nodeVersion: def.version,
         normalizedParams: casParams,
         upstreamArtifactHashes,
         modeTag: dryRun ? "dry" : "live",
+        executionMode,
+        sourceSha256,
+        providerScope,
       });
-
-      const nodeStartMs = Date.now();
+      let cacheKey = keyFor(plannedMode);
       const nodeStartedAt = new Date(nodeStartMs).toISOString();
       const bypassCache =
-        Boolean(options.forceRecompute) || Boolean(invalidateSet && invalidateSet.has(nodeId));
+        Boolean(options.forceRecompute) || Boolean(invalidateSet && invalidateSet.has(nodeId)) ||
+        (!dryRun && node.type === "flow.delay");
 
-      // Check Content-Addressed Artifact Cache
-      if (!bypassCache) {
-        const cached = await cas.recordHit(cacheKey);
-        if (cached) {
-          cacheHits += 1;
-          totalCostSavedUsd = Number((totalCostSavedUsd + cached.costUsd).toFixed(6));
-          nodeOutputs.set(nodeId, cached.outputs);
-          // Reconstruct activePorts for cached branch/switch nodes
-          if (node.type === "flow.branch_if" || node.type === "flow.switch") {
-            nodeActivePorts.set(nodeId, new Set(Object.keys(cached.outputs)));
-          }
-          const firstPreview = Object.values(cached.outputs)[0]?.preview;
-          const finishedAt = new Date().toISOString();
-          nodeRuns.push({
-            id: makeId("nrun"),
-            runId,
-            nodeId,
-            nodeType: node.type,
-            nodeLabel,
-            status: "cached",
-            cacheHit: true,
-            cacheKey,
-            startedAt: nodeStartedAt,
-            finishedAt,
-            durationMs: 0,
-            costUsd: 0,
-            costSavedUsd: cached.costUsd,
-            attempts: 0,
-            outputs: cached.outputs,
-            preview: firstPreview,
+      const release = !dryRun && !bypassCache && !inputError ? await acquireKey(cas, cacheKey) : undefined;
+      try {
+        if (!bypassCache && !inputError) {
+          const cached = await cas.recordHit(cacheKey, async (entry) => {
+            if (entry.executionMode !== plannedMode || entry.verified !== !preview) return false;
+            // Disk CAS already checked every file. An injected memory CAS needs the same check.
+            return preview || !!cas.fingerprintFile || verifyStoredFiles(Object.values(entry.outputs), fingerprint);
           });
-          emit({
-            type: "node:cache_hit",
-            runId,
-            nodeId,
-            nodeType: node.type,
-            cacheKey,
-            costSavedUsd: cached.costUsd,
-            preview: firstPreview,
-            outputs: cached.outputs,
-            timestamp: finishedAt,
-          });
-          return;
-        }
-      }
-
-      // Cache miss — execute with retry/backoff & timeout
-      await cas.recordMiss();
-      cacheMisses += 1;
-
-      const maxRetries = Math.max(0, node.retry?.maxRetries ?? 0);
-      const retryDelayMs = Math.max(0, node.retry?.retryDelayMs ?? 100);
-      const timeoutMs = node.timeoutMs ?? options.defaultTimeoutMs ?? 60_000;
-      let attempts = 0;
-      let lastError: Error | null = null;
-
-      while (attempts <= maxRetries) {
-        attempts += 1;
-        emit({
-          type: "node:start",
-          runId,
-          nodeId,
-          nodeType: node.type,
-          attempt: attempts,
-          cacheKey,
-          timestamp: new Date().toISOString(),
-        });
-
-        try {
-          if (options.simulatedNodeDelayMs && options.simulatedNodeDelayMs > 0) {
-            await new Promise((r) => setTimeout(r, options.simulatedNodeDelayMs));
-          }
-
-          const execResult = await withTimeout(
-            def.execute({
+          if (cached) {
+            cacheHits += 1;
+            const verified = cached.verified === true && cached.executionMode === "real";
+            const saved = verified ? cached.costUsd : 0;
+            totalCostSavedUsd = Number((totalCostSavedUsd + saved).toFixed(6));
+            for (const output of Object.values(cached.outputs)) output.executionMode = "cached";
+            nodeOutputs.set(nodeId, cached.outputs);
+            // Reconstruct activePorts for cached branch/switch nodes
+            if (node.type === "flow.branch_if" || node.type === "flow.switch") {
+              nodeActivePorts.set(nodeId, new Set(Object.keys(cached.outputs)));
+            }
+            const firstPreview = Object.values(cached.outputs)[0]?.preview;
+            const finishedAt = new Date().toISOString();
+            nodeRuns.push({
+              id: makeId("nrun"),
               runId,
-              node,
-              inputs,
-              inputLists,
-              params: normalizedParams,
-              dryRun,
+              nodeId,
+              nodeType: node.type,
+              nodeLabel,
+              status: "cached",
+              cacheHit: true,
               cacheKey,
-              batchRow: options.batchRow,
-              batchVariant: options.batchVariant,
-              mediaExecutor: options.mediaExecutor,
-              aiClient: options.aiClient,
-              artifactWriter: options.artifactWriter,
-              subgraphs: options.subgraphs,
-              executeSubgraph: async (subWorkflow, injectedInputs) => {
-                // Inject upstream input into subgraph's first node if present
-                const subRun = await executeWorkflow(subWorkflow, {
-                  ...options,
-                  runId: makeId("sub"),
-                  fromNodeId: undefined,
-                });
-                if (subRun.status === "failed") {
-                  throw new Error(subRun.error ?? "Subgraph failed");
-                }
-                const lastNodeRun = subRun.nodeRuns[subRun.nodeRuns.length - 1];
-                return lastNodeRun?.outputs ?? injectedInputs;
-              },
-              reportProgress: (progress, message) => {
-                emit({
-                  type: "node:progress",
-                  runId,
-                  nodeId,
-                  progress: Math.max(0, Math.min(100, progress)),
-                  message,
-                  timestamp: new Date().toISOString(),
-                });
-              },
-              signal: options.signal,
-            }),
-            timeoutMs,
-            nodeId
-          );
-
-          const nodeCost = Number((execResult.costUsd ?? def.estimatedCostUsd).toFixed(6));
-          totalCostUsd = Number((totalCostUsd + nodeCost).toFixed(6));
-
-          // Stamp CAS hash onto outputs so downstream keys chain cleanly
-          const stampedOutputs: Record<string, ArtifactValue> = {};
-          for (const [portId, val] of Object.entries(execResult.outputs)) {
-            stampedOutputs[portId] = {
-              ...val,
-              hash: sha256Hex(`${cacheKey}:${portId}:${val.hash ?? ""}`).slice(0, 32),
-            };
+              startedAt: nodeStartedAt,
+              finishedAt,
+              durationMs: 0,
+              costUsd: 0,
+              executionMode: "cached",
+              verified,
+              costSavedUsd: saved,
+              attempts: 0,
+              outputs: cached.outputs,
+              preview: firstPreview,
+            });
+            emit({
+              type: "node:cache_hit",
+              runId,
+              nodeId,
+              nodeType: node.type,
+              cacheKey,
+              executionMode: "cached",
+              verified,
+              costSavedUsd: saved,
+              preview: firstPreview,
+              outputs: cached.outputs,
+              timestamp: finishedAt,
+            });
+            return;
           }
+        }
 
-          const primaryArtifact = Object.values(stampedOutputs)[0];
-          await cas.set({
-            hash: cacheKey,
-            nodeType: def.type,
-            nodeVersion: def.version,
-            mimeType: primaryArtifact?.mimeType ?? "application/json",
-            byteSize: estimateOutputsByteSize(stampedOutputs),
-            filePath: primaryArtifact?.filePath,
-            outputs: stampedOutputs,
-            costUsd: nodeCost,
+        // Cache miss — execute with retry/backoff & timeout
+        await cas.recordMiss();
+        cacheMisses += 1;
+
+        const maxRetries = Math.max(0, node.retry?.maxRetries ?? 0);
+        const retryDelayMs = Math.max(0, node.retry?.retryDelayMs ?? 100);
+        const timeoutMs = node.timeoutMs ?? options.defaultTimeoutMs ?? 60_000;
+        let attempts = 0;
+        let lastError: Error | null = null;
+
+        while (attempts <= maxRetries) {
+          attempts += 1;
+          emit({
+            type: "node:start",
+            executionMode: plannedMode,
+            verified: false,
+            runId,
+            nodeId,
+            nodeType: node.type,
+            attempt: attempts,
+            cacheKey,
+            timestamp: new Date().toISOString(),
           });
 
-          nodeOutputs.set(nodeId, stampedOutputs);
-          if (execResult.activePorts) {
-            nodeActivePorts.set(nodeId, new Set(execResult.activePorts));
-          }
+          try {
+            if (inputError) throw inputError;
+            if (!dryRun && simulatedInput && (def.category === "output" || def.usesFfmpeg)) {
+              throw new Error("A preview cannot be rendered or exported. Connect a verified input.");
+            }
+            if (options.simulatedNodeDelayMs && options.simulatedNodeDelayMs > 0) {
+              await new Promise((r) => setTimeout(r, options.simulatedNodeDelayMs));
+            }
 
+            const execResult = await withTimeout(
+              (signal) => def.execute({
+                runId,
+                node,
+                inputs,
+                inputLists,
+                params: normalizedParams,
+                dryRun: preview,
+                cacheKey,
+                batchRow: options.batchRow,
+                batchVariant: options.batchVariant,
+                mediaExecutor: options.mediaExecutor,
+                aiClient: options.aiClient,
+                artifactWriter: options.artifactWriter,
+                subgraphs: options.subgraphs,
+                executeSubgraph: async (subWorkflow, injectedInputs) => {
+                  // Inject upstream input into subgraph's first node if present
+                  const subRun = await executeWorkflow(subWorkflow, {
+                    ...options,
+                    signal,
+                    runId: makeId("sub"),
+                    fromNodeId: undefined,
+                  });
+                  if (subRun.status === "failed") {
+                    throw new Error(subRun.error ?? "Subgraph failed");
+                  }
+                  const lastNodeRun = subRun.nodeRuns[subRun.nodeRuns.length - 1];
+                  return lastNodeRun?.outputs ?? injectedInputs;
+                },
+                reportProgress: (progress, message) => {
+                  if (signal.aborted) return;
+                  emit({
+                    type: "node:progress",
+                    runId,
+                    nodeId,
+                    progress: Math.max(0, Math.min(100, progress)),
+                    message,
+                    timestamp: new Date().toISOString(),
+                  });
+                },
+                signal,
+              }),
+              timeoutMs,
+              nodeId,
+              options.signal
+            );
+
+            const verified = !preview && execResult.executionMode !== "simulated" && execResult.verified !== false;
+            const executionMode = verified ? "real" : "simulated";
+            if (executionMode !== plannedMode) cacheKey = keyFor(executionMode);
+            const charge = execResult.costUsd ?? 0;
+            const nodeCost = verified && Number.isFinite(charge) && charge > 0 ? Number(charge.toFixed(6)) : 0;
+            const stampedOutputs: Record<string, ArtifactValue> = {};
+            const files = new Map<string, { sha256: string; byteSize: number }>();
+            for (const [portId, val] of Object.entries(execResult.outputs)) {
+              let file;
+              if (verified && val.filePath) {
+                if (!fingerprint) throw new Error("Cannot verify the output file in this runtime.");
+                file = files.get(val.filePath) ?? await fingerprint(val.filePath);
+                files.set(val.filePath, file);
+                if (sourceSha256 && sourceSha256 !== file.sha256) throw new Error("The media source changed during import.");
+              }
+              stampedOutputs[portId] = {
+                ...val,
+                executionMode,
+                verified,
+                fileSha256: file?.sha256,
+                byteSize: file?.byteSize ?? val.byteSize,
+                hash: sha256Hex(`${cacheKey}:${portId}:${val.hash ?? ""}:${file?.sha256 ?? ""}`),
+              };
+            }
+            const primaryArtifact = Object.values(stampedOutputs)[0];
+            options.signal?.throwIfAborted();
+            await cas.set({
+              hash: cacheKey,
+              executionMode,
+              verified,
+              nodeType: def.type,
+              nodeVersion: def.version,
+              mimeType: primaryArtifact?.mimeType ?? "application/json",
+              byteSize: estimateOutputsByteSize(stampedOutputs),
+              filePath: primaryArtifact?.filePath,
+              outputs: stampedOutputs,
+              costUsd: nodeCost,
+            });
+
+            totalCostUsd = Number((totalCostUsd + nodeCost).toFixed(6));
+            nodeOutputs.set(nodeId, stampedOutputs);
+            if (execResult.activePorts) {
+              nodeActivePorts.set(nodeId, new Set(execResult.activePorts));
+            }
+
+            const finishedAt = new Date().toISOString();
+            const durationMs = Math.max(1, Date.now() - nodeStartMs);
+            nodeRuns.push({
+              id: makeId("nrun"),
+              runId,
+              nodeId,
+              nodeType: node.type,
+              nodeLabel,
+              status: "completed",
+              executionMode,
+              verified,
+              cacheHit: false,
+              cacheKey,
+              startedAt: nodeStartedAt,
+              finishedAt,
+              durationMs,
+              costUsd: nodeCost,
+              costSavedUsd: 0,
+              attempts,
+              outputs: stampedOutputs,
+              preview: primaryArtifact?.preview,
+            });
+            emit({
+              type: "node:done",
+              executionMode,
+              verified,
+              runId,
+              nodeId,
+              nodeType: node.type,
+              cacheKey,
+              durationMs,
+              costUsd: nodeCost,
+              preview: primaryArtifact?.preview,
+              outputs: stampedOutputs,
+              timestamp: finishedAt,
+            });
+            lastError = null;
+            break;
+          } catch (err) {
+            lastError = err instanceof Error ? err : new Error(String(err));
+            emit({
+              type: "node:error",
+              executionMode: plannedMode,
+              verified: false,
+              runId,
+              nodeId,
+              nodeType: node.type,
+              error: lastError.message,
+              attempt: attempts,
+              timestamp: new Date().toISOString(),
+            });
+            // A timed-out or paid submission can have an unknown outcome. Never automatically resubmit.
+            if (lastError instanceof NodeTimeoutError || options.signal?.aborted || (def.requiresByok && !preview)) break;
+            if (attempts <= maxRetries) {
+              const backoff = retryDelayMs * Math.pow(2, attempts - 1);
+              if (backoff > 0) {
+                await new Promise((r) => setTimeout(r, backoff));
+              }
+            }
+          }
+        }
+
+        if (lastError) {
+          fatalError = `Node "${nodeId}" (${node.type}) failed after ${attempts} attempt(s): ${lastError.message}`;
           const finishedAt = new Date().toISOString();
-          const durationMs = Math.max(1, Date.now() - nodeStartMs);
           nodeRuns.push({
             id: makeId("nrun"),
             runId,
             nodeId,
             nodeType: node.type,
             nodeLabel,
-            status: "completed",
+            status: "failed",
+            executionMode: plannedMode,
+            verified: false,
             cacheHit: false,
             cacheKey,
             startedAt: nodeStartedAt,
             finishedAt,
-            durationMs,
-            costUsd: nodeCost,
+            durationMs: Date.now() - nodeStartMs,
+            costUsd: 0,
             costSavedUsd: 0,
             attempts,
-            outputs: stampedOutputs,
-            preview: primaryArtifact?.preview,
-          });
-          emit({
-            type: "node:done",
-            runId,
-            nodeId,
-            nodeType: node.type,
-            cacheKey,
-            durationMs,
-            costUsd: nodeCost,
-            preview: primaryArtifact?.preview,
-            outputs: stampedOutputs,
-            timestamp: finishedAt,
-          });
-          lastError = null;
-          break;
-        } catch (err) {
-          lastError = err instanceof Error ? err : new Error(String(err));
-          emit({
-            type: "node:error",
-            runId,
-            nodeId,
-            nodeType: node.type,
             error: lastError.message,
-            attempt: attempts,
-            timestamp: new Date().toISOString(),
           });
-          if (attempts <= maxRetries) {
-            const backoff = retryDelayMs * Math.pow(2, attempts - 1);
-            if (backoff > 0) {
-              await new Promise((r) => setTimeout(r, backoff));
-            }
-          }
         }
-      }
-
-      if (lastError) {
-        fatalError = `Node "${nodeId}" (${node.type}) failed after ${attempts} attempt(s): ${lastError.message}`;
-        const finishedAt = new Date().toISOString();
-        nodeRuns.push({
-          id: makeId("nrun"),
-          runId,
-          nodeId,
-          nodeType: node.type,
-          nodeLabel,
-          status: "failed",
-          cacheHit: false,
-          cacheKey,
-          startedAt: nodeStartedAt,
-          finishedAt,
-          durationMs: Date.now() - nodeStartMs,
-          costUsd: 0,
-          costSavedUsd: 0,
-          attempts,
-          error: lastError.message,
-        });
+      } finally {
+        release?.();
       }
     });
   }
@@ -567,6 +684,8 @@ export async function executeWorkflow(
     workflowId: workflow.id,
     workflowName: workflow.name,
     status,
+    verified: status === "completed" && !dryRun && nodeRuns.some((n) => n.verified) &&
+      nodeRuns.every((n) => n.status === "skipped" || n.verified),
     mode,
     dryRun,
     fromNodeId: options.fromNodeId,
@@ -586,6 +705,7 @@ export async function executeWorkflow(
     type: "run:done",
     runId,
     status,
+    verified: record.verified,
     durationMs,
     cacheHits,
     cacheMisses,
@@ -606,12 +726,12 @@ export async function runBatchMatrix(
   workflow: WorkflowDocument,
   options: BatchMatrixOptions = {}
 ): Promise<BatchMatrixRecord> {
-  const cas = options.cas ?? new MemoryCasStore();
+  const cas: CasStore = options.cas ?? new MemoryCasStore();
   const batchId = options.batchId ?? options.previousBatch?.id ?? makeId("batch");
   const now = new Date().toISOString();
 
   const rows: Array<Record<string, unknown>> =
-    options.rows && options.rows.length > 0
+    options.rows !== undefined
       ? options.rows
       : options.csv
         ? parseCsvRows(options.csv)
@@ -626,16 +746,28 @@ export async function runBatchMatrix(
         ? workflow.batchSampleVariants
         : [{ id: "default", label: "Default", overrides: {} }];
 
-  const previousCompleted = new Map<string, BatchMatrixJobResult>();
-  if (options.previousBatch) {
+  const previousByHash = new Map<string, BatchMatrixJobResult>();
+  const dryRun = options.dryRun ?? true;
+  const fingerprint = cas.fingerprintFile ?? options.mediaExecutor?.fingerprintFile ?? options.artifactWriter?.fingerprintFile;
+  if (options.previousBatch && !options.forceRecompute && !options.fromNodeId) {
     for (const r of options.previousBatch.results) {
-      if (r.status === "completed") {
-        previousCompleted.set(r.jobKey, r);
+      if (r.status === "completed" && r.inputHash && (dryRun || r.verified)) {
+        previousByHash.set(r.inputHash, r);
       }
     }
   }
 
+  const registry = options.registry ?? NODE_REGISTRY;
+  const revision = sha256Hex(canonicalStringify({
+    id: workflow.id, version: workflow.version, schema: workflow.schemaVersion,
+    nodes: workflow.nodes.map(({ id, type, params, disabled }) => ({
+      id, type, params, disabled, version: registry.get(type)?.version,
+    })),
+    edges: workflow.edges, subgraphs: options.subgraphs, dryRun, mode: options.mode ?? "browser",
+  }));
+
   interface PendingJob {
+    inputHash: string;
     jobKey: string;
     rowIndex: number;
     row: Record<string, unknown>;
@@ -643,15 +775,27 @@ export async function runBatchMatrix(
   }
 
   const jobs: PendingJob[] = [];
+  const occurrences = new Map<string, number>();
+  const previousCompleted = new Map<string, BatchMatrixJobResult>();
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex]!;
+    const variantOccurrences = new Map<string, number>();
     for (const variant of variants) {
-      jobs.push({
-        jobKey: `row_${rowIndex}__${variant.id}`,
-        rowIndex,
-        row,
-        variant,
-      });
+      const scopes = dryRun ? [] : workflow.nodes.filter((n) => registry.get(n.type)?.requiresByok)
+        .map((n) => backendScope(options.aiClient, String(variant.overrides.provider ?? n.params.provider ?? "openai")));
+      const signature = sha256Hex(canonicalStringify({ revision, row, variant, scopes }));
+      const occurrence = occurrences.get(signature) ?? 0;
+      occurrences.set(signature, occurrence + 1);
+      const inputHash = sha256Hex(`${signature}:${occurrence}`);
+      // Keep positional display keys for existing clients. Only the content hash can resume a job.
+      const variantIndex = variantOccurrences.get(variant.id) ?? 0;
+      variantOccurrences.set(variant.id, variantIndex + 1);
+      const jobKey = `row_${rowIndex}__${variant.id}${variantIndex ? "__" + variantIndex : ""}`;
+      jobs.push({ jobKey, inputHash, rowIndex, row, variant });
+      const previous = previousByHash.get(inputHash);
+      if (previous && (dryRun || await verifyStoredFiles(previous.files ?? [], fingerprint))) {
+        previousCompleted.set(jobKey, { ...previous, jobKey, rowIndex, row });
+      }
     }
   }
 
@@ -683,6 +827,8 @@ export async function runBatchMatrix(
     if (options.shouldFailJob?.(job.jobKey, idx)) {
       const failedResult: BatchMatrixJobResult = {
         jobKey: job.jobKey,
+        inputHash: job.inputHash,
+        verified: false,
         rowIndex: job.rowIndex,
         variantId: job.variant.id,
         variantLabel: job.variant.label,
@@ -711,6 +857,7 @@ export async function runBatchMatrix(
       runId: makeId("brun"),
     });
 
+    options.onRunDone?.(run);
     const outputsSummary: Record<string, string> = {};
     for (const nr of run.nodeRuns) {
       if (nr.preview?.summary) {
@@ -720,6 +867,11 @@ export async function runBatchMatrix(
 
     const jobResult: BatchMatrixJobResult = {
       jobKey: job.jobKey,
+      inputHash: job.inputHash,
+      verified: run.verified,
+      files: run.nodeRuns.flatMap((nr) => Object.values(nr.outputs ?? {}).flatMap((artifact) =>
+        artifact.filePath && artifact.fileSha256 ? [{ filePath: artifact.filePath, fileSha256: artifact.fileSha256 }] : []
+      )),
       rowIndex: job.rowIndex,
       variantId: job.variant.id,
       variantLabel: job.variant.label,

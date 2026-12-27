@@ -5,7 +5,7 @@ import {
   Globe,
   Play,
   Redo2,
-  ShieldCheck,
+  Activity,
   Square,
   Undo2,
   Upload,
@@ -71,7 +71,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="nr-topbar">
       <div className="nr-topbar-group">
-        <div className="nr-brand" title="NodeReel v0.1.0">
+        <div className="nr-brand" title="NodeReel v0.2.0">
           <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
             <rect width="32" height="32" rx="7" fill="#14171D" stroke="#2D3545" strokeWidth="1.2" />
             <path
@@ -116,17 +116,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             <div className="nr-popover" role="dialog" aria-label={t(locale, "privacyTitle")}>
               <div className="nr-popover-head">
                 <span className="nr-popover-title" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <ShieldCheck size={15} color="#10B981" />
+                  <Activity size={15} color="#10B981" />
                   {t(locale, "privacyTitle")}
-                </span>
-                <span className="mono" style={{ fontSize: 10.5, color: "#6ee7b7" }}>
-                  VERIFIED
                 </span>
               </div>
               <div className="nr-audit-grid">
                 <div className="nr-audit-stat">
-                  <div className="nr-audit-label">{t(locale, "privacyUploaded")}</div>
-                  <div className="nr-audit-val mono">{privacyAudit.uploadedBytes} B</div>
+                  <div className="nr-audit-label">{t(locale, "privacySameOrigin")}</div>
+                  <div className="nr-audit-val mono">{privacyAudit.sameOriginRequests}</div>
                 </div>
                 <div className="nr-audit-stat">
                   <div className="nr-audit-label">{t(locale, "privacyExternal")}</div>
@@ -191,6 +188,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="nr-btn nr-desktop-only"
           onClick={onOpenCommandPalette}
           data-testid="cmdk-trigger"
+          aria-label={t(locale, "commandPalette")}
           title={`${t(locale, "commandPalette")} (⌘K)`}
         >
           <Command size={13} />
@@ -203,6 +201,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="nr-btn nr-desktop-only"
           onClick={() => fileInputRef.current?.click()}
           title={t(locale, "importJson")}
+          aria-label={t(locale, "importJson")}
         >
           <Upload size={13} />
           <span>{t(locale, "importJson")}</span>
@@ -224,6 +223,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="nr-btn nr-desktop-only"
           onClick={onExportJson}
           title={t(locale, "exportJson")}
+          aria-label={t(locale, "exportJson")}
         >
           <Download size={13} />
           <span>{t(locale, "exportJson")}</span>

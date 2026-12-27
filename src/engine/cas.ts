@@ -3,14 +3,17 @@
  * synchronized with `SqliteWorkspaceStore`'s `cas_artifacts` table.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { CacheStats, CasArtifactEntry } from "../types/graph.js";
-import type { CasStore, PruneOptions, PruneResult } from "./cas-memory.js";
+import { fingerprintFile } from "./file-hash.js";
+import { verifyStoredFiles } from "./hash.js";
+import type { CacheValidator, CasStore, PruneOptions, PruneResult } from "./cas-memory.js";
 import type { SqliteWorkspaceStore } from "../storage/sqlite-store.js";
 
 export class DiskCasStore implements CasStore {
   public readonly casDir: string;
+  readonly fingerprintFile = fingerprintFile;
   private missCounter = 0;
 
   constructor(
@@ -25,18 +28,69 @@ export class DiskCasStore implements CasStore {
     return join(this.casDir, `${safeHash}.json`);
   }
 
+  /** Only unlink files we created under cas/media. Never follow receipt paths to user media or deliveries. */
+  private managedMedia(entry: CasArtifactEntry): string[] {
+    const dir = join(this.casDir, "media");
+    if (!/^[a-f0-9]{64}$/.test(entry.hash) || !/^(?:video|audio|image)\./.test(entry.nodeType) ||
+        !existsSync(dir) || !lstatSync(dir).isDirectory()) return [];
+    const name = entry.nodeType.replace(".", "_");
+    const current = `${entry.hash}_${name}.`;
+    const old = `${entry.hash.slice(0, 20)}_`;
+    const paths = new Set<string>();
+    for (const value of Object.values(entry.outputs)) {
+      if (!value.filePath || dirname(resolve(value.filePath)) !== dir) continue;
+      const file = basename(value.filePath);
+      if ((file.startsWith(current) && /^(mp4|m4a|wav|mp3|png)$/.test(file.slice(current.length))) ||
+          (file.startsWith(old) && /^(trim|reframe|speed|concat|audio|lufs|nosil|duck)\.(mp4|m4a|wav|mp3)$/.test(file.slice(old.length)))) {
+        paths.add(join(dir, file));
+        if (file.endsWith("_concat.mp4") && file.startsWith(old)) paths.add(join(dir, old + "concat.txt"));
+      }
+    }
+    return [...paths];
+  }
+
+  private size(path: string): number {
+    const st = lstatSync(path, { throwIfNoEntry: false });
+    return st?.isFile() ? st.size : 0;
+  }
+
+  private removeEntries(all: CasArtifactEntry[], removed: Set<string>): PruneResult {
+    const retained = all.filter((entry) => !removed.has(entry.hash));
+    const protectedFiles = new Set<string>();
+    for (const entry of all) {
+      if (removed.has(entry.hash) && entry.nodeType !== "input.media") continue;
+      for (const value of Object.values(entry.outputs)) {
+        if (value.filePath) protectedFiles.add(resolve(value.filePath));
+      }
+    }
+    let freedBytes = 0;
+    for (const entry of all) {
+      if (!removed.has(entry.hash)) continue;
+      for (const path of [this.entryFilePath(entry.hash), ...this.managedMedia(entry)]) {
+        if (protectedFiles.has(path)) continue;
+        const size = this.size(path);
+        if (size > 0) {
+          rmSync(path);
+          freedBytes += size;
+        }
+      }
+    }
+    if (removed.size === all.length) this.sqlite.clearCasArtifacts();
+    else for (const hash of removed) this.sqlite.deleteCasArtifact(hash);
+    return {
+      removedCount: removed.size, freedBytes,
+      remainingArtifacts: retained.length,
+      remainingBytes: retained.reduce((sum, entry) => sum + entry.byteSize, 0),
+    };
+  }
+
   async get(hash: string): Promise<CasArtifactEntry | null> {
     const dbEntry = this.sqlite.getCasArtifact(hash);
-    const casPath = this.entryFilePath(hash);
-    if (existsSync(casPath)) {
-      try {
-        const parsed = JSON.parse(readFileSync(casPath, "utf8")) as CasArtifactEntry;
-        return dbEntry
-          ? { ...parsed, hitCount: dbEntry.hitCount, lastAccessedAt: dbEntry.lastAccessedAt }
-          : parsed;
-      } catch {
-        // Fallback to SQLite row if file was partially written
-      }
+    if (!dbEntry) return null;
+    // SQLite is authoritative. A stale or partially written mirror cannot replace its receipt.
+    if (dbEntry.executionMode === "real" &&
+        (!dbEntry.verified || !await verifyStoredFiles(Object.values(dbEntry.outputs), fingerprintFile))) {
+      return null;
     }
     return dbEntry;
   }
@@ -54,6 +108,7 @@ export class DiskCasStore implements CasStore {
     const casJsonPath = this.entryFilePath(input.hash);
     const entry: CasArtifactEntry = {
       ...input,
+      costUsd: input.verified && input.executionMode === "real" ? input.costUsd : 0,
       filePath: input.filePath ?? casJsonPath,
       hitCount: existing?.hitCount ?? 0,
       createdAt: existing?.createdAt ?? now,
@@ -61,15 +116,16 @@ export class DiskCasStore implements CasStore {
     };
     const serialized = JSON.stringify(entry, null, 2);
     writeFileSync(casJsonPath, serialized, "utf8");
-    const actualBytes = Math.max(entry.byteSize, Buffer.byteLength(serialized, "utf8"));
+    const actualBytes = this.managedMedia(entry).reduce((total, path) => total + this.size(path),
+      Buffer.byteLength(serialized, "utf8"));
     const stored: CasArtifactEntry = { ...entry, byteSize: actualBytes };
     this.sqlite.upsertCasArtifact(stored);
     return stored;
   }
 
-  async recordHit(hash: string): Promise<CasArtifactEntry | null> {
+  async recordHit(hash: string, validate?: CacheValidator): Promise<CasArtifactEntry | null> {
     const entry = await this.get(hash);
-    if (!entry) return null;
+    if (!entry || (validate && !(await validate(entry)))) return null;
     const updated = this.sqlite.incrementCasHit(hash);
     return updated ?? { ...entry, hitCount: entry.hitCount + 1, lastAccessedAt: new Date().toISOString() };
   }
@@ -79,11 +135,10 @@ export class DiskCasStore implements CasStore {
   }
 
   async delete(hash: string): Promise<boolean> {
-    const casPath = this.entryFilePath(hash);
-    if (existsSync(casPath)) {
-      rmSync(casPath, { force: true });
-    }
-    return this.sqlite.deleteCasArtifact(hash);
+    const all = this.sqlite.listCasArtifacts();
+    if (!all.some((entry) => entry.hash === hash)) return false;
+    this.removeEntries(all, new Set([hash]));
+    return true;
   }
 
   async list(): Promise<CasArtifactEntry[]> {
@@ -96,55 +151,23 @@ export class DiskCasStore implements CasStore {
 
   async prune(options: PruneOptions = {}): Promise<PruneResult> {
     const all = this.sqlite.listCasArtifacts();
-    let removedCount = 0;
-    let freedBytes = 0;
-
-    if (options.clearAll) {
-      for (const item of all) {
-        const casPath = this.entryFilePath(item.hash);
-        if (existsSync(casPath)) rmSync(casPath, { force: true });
-        removedCount += 1;
-        freedBytes += item.byteSize;
-      }
-      this.sqlite.clearCasArtifacts();
-      return { removedCount, freedBytes, remainingArtifacts: 0, remainingBytes: 0 };
+    const removed = new Set<string>();
+    const cutoff = typeof options.maxAgeDays === "number" && options.maxAgeDays >= 0
+      ? Date.now() - options.maxAgeDays * 86_400_000 : -Infinity;
+    let remainingBytes = 0;
+    for (const entry of all) {
+      if (options.clearAll || Date.parse(entry.lastAccessedAt) < cutoff) removed.add(entry.hash);
+      else remainingBytes += entry.byteSize;
     }
-
-    const remaining: CasArtifactEntry[] = [];
-    if (typeof options.maxAgeDays === "number" && options.maxAgeDays >= 0) {
-      const cutoff = Date.now() - options.maxAgeDays * 86_400_000;
-      for (const item of all) {
-        if (Date.parse(item.lastAccessedAt) < cutoff) {
-          await this.delete(item.hash);
-          removedCount += 1;
-          freedBytes += item.byteSize;
-        } else {
-          remaining.push(item);
-        }
-      }
-    } else {
-      remaining.push(...all);
-    }
-
     if (typeof options.maxBytes === "number" && options.maxBytes >= 0) {
-      let total = remaining.reduce((sum, a) => sum + a.byteSize, 0);
-      const lru = [...remaining].sort((a, b) => (a.lastAccessedAt < b.lastAccessedAt ? -1 : 1));
-      for (const item of lru) {
-        if (total <= options.maxBytes) break;
-        await this.delete(item.hash);
-        total -= item.byteSize;
-        removedCount += 1;
-        freedBytes += item.byteSize;
+      for (const entry of [...all].sort((a, b) => a.lastAccessedAt.localeCompare(b.lastAccessedAt))) {
+        if (remainingBytes <= options.maxBytes) break;
+        if (removed.has(entry.hash)) continue;
+        removed.add(entry.hash);
+        remainingBytes -= entry.byteSize;
       }
     }
-
-    const left = this.sqlite.listCasArtifacts();
-    return {
-      removedCount,
-      freedBytes,
-      remainingArtifacts: left.length,
-      remainingBytes: left.reduce((sum, a) => sum + a.byteSize, 0),
-    };
+    return this.removeEntries(all, removed);
   }
 
   async clear(): Promise<void> {

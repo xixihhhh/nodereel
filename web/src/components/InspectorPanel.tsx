@@ -1,3 +1,4 @@
+import { readableError, runNotice } from "../utils/run-notice.js";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -121,6 +122,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     [runs, activeRunId]
   );
 
+  const selectedFile = selectedNodeRun && Object.values(selectedNodeRun.outputs ?? {})[0];
+  const selectedMedia = selectedNodeRun?.verified && selectedFile?.fileSha256
+    ? `./api/artifacts/${selectedNodeRun.cacheKey}?raw=1` : undefined;
+  const notice = inspectedRun && runNotice(inspectedRun, locale);
+  const firstFailed = inspectedRun?.nodeRuns.find((r) => r.status === "failed");
   const maxNodeDuration = useMemo(() => {
     if (!inspectedRun) return 1;
     return Math.max(1, ...inspectedRun.nodeRuns.map((n) => n.durationMs));
@@ -382,14 +388,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </button>
                     </div>
                     <div className="nr-preview-meta-row mono">
-                      <span>SHA-256: {selectedNodeRun.cacheKey.slice(0, 14)}…</span>
+                      <span>{selectedNodeRun.executionMode} · {selectedNodeRun.verified ? t(locale, "verified") : "—"}</span>
                       <span style={{ color: selectedNodeRun.cacheHit ? "#6ee7b7" : "#93c5fd" }}>
                         {selectedNodeRun.cacheHit
-                          ? "CAS HIT · 0ms"
+                          ? "CAS HIT"
                           : `${selectedNodeRun.durationMs}ms`}
                       </span>
                     </div>
-                    {selectedNodeRun.preview?.svgDataUrl && (
+                    {Object.values(selectedNodeRun.outputs ?? {}).filter((a) => a.filePath && a.fileSha256).map((a, i) => (
+                      <div key={i} style={{ overflowWrap: "anywhere", fontSize: 11 }}>
+                        {a.filePath}<br /><span className="mono">SHA-256 {a.fileSha256}</span>
+                      </div>
+                    ))}
+                    {selectedMedia && selectedFile?.type === "video" && (
+                      <video controls playsInline preload="metadata" style={{ width: "100%" }} src={selectedMedia} />
+                    )}
+                    {selectedMedia && selectedFile?.type === "audio" && (
+                      <audio controls preload="metadata" style={{ width: "100%" }} src={selectedMedia} />
+                    )}
+                    {selectedMedia && selectedFile?.type === "image" && (
+                      <img src={selectedMedia} alt={selectedFile.preview.summary} style={{ width: "100%" }} />
+                    )}
+                    {!selectedNodeRun.verified && selectedNodeRun.preview?.svgDataUrl && (
                       <div className="nr-preview-media-wrap" style={{ height: 120 }}>
                         <img
                           src={selectedNodeRun.preview.svgDataUrl}
@@ -414,9 +434,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         wordBreak: "break-word",
                       }}
                     >
-                      {selectedNodeRun.preview?.textSnippet ||
+                      {(selectedNodeRun.error && readableError(selectedNodeRun.error, locale)) || selectedNodeRun.preview?.textSnippet ||
                         selectedNodeRun.preview?.summary ||
-                        "Completed"}
+                        selectedNodeRun.status}
                     </pre>
                   </div>
                 )}
@@ -572,10 +592,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="nr-section-card">
                   <div className="nr-section-head">
                     <span className="nr-section-title">{t(locale, "executionWaterfall")}</span>
-                    <span className="mono" style={{ fontSize: 10.5, color: "#6ee7b7" }} data-testid="latest-run-summary">
+                    <span className="mono" style={{ fontSize: 10.5, color: notice?.kind === "error" ? "#fca5a5" : "#94a3b8" }} data-testid="latest-run-summary">
                       {inspectedRun.cacheHits} HIT · {inspectedRun.cacheMisses} MISS
                     </span>
                   </div>
+                  {notice && <div className={notice.kind === "error" ? "nr-run-error" : "nr-audit-label"}>{notice.text}</div>}
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {inspectedRun.nodeRuns.map((nr) => {
                       const pct = nr.cacheHit
@@ -599,9 +620,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                 flexShrink: 0,
                               }}
                             >
-                              {nr.cacheHit ? "CACHED · 0ms" : `${nr.durationMs}ms`}
+                              {nr.status === "failed" ? t(locale, "runFailed") : nr.status === "skipped" ? "—" :
+                                nr.verified ? (nr.cacheHit ? "CACHED" : `REAL · ${nr.durationMs}ms`) : t(locale, "demo")}
                             </span>
                           </div>
+                          {nr.error && nr !== firstFailed && <div className="nr-run-error">{readableError(nr.error, locale)}</div>}
                           <div className="nr-bar-track">
                             <div
                               className="nr-bar-fill"
@@ -638,7 +661,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             {run.workflowName}
                           </div>
                           <div className="mono" style={{ fontSize: 10, color: "#64748B" }}>
-                            {run.durationMs}ms · {run.cacheHits}H/{run.cacheMisses}M
+                            {run.status === "failed" ? t(locale, "runFailed") : run.verified ? t(locale, "verified") : t(locale, "demo")} · {run.durationMs}ms · {run.cacheHits}H/{run.cacheMisses}M
                           </div>
                         </div>
                         <span className="mono" style={{ fontSize: 10.5, color: "#6ee7b7", flexShrink: 0 }}>
@@ -793,13 +816,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             <span style={{ fontWeight: 600, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               #{job.rowIndex + 1} {rowSummary || job.jobKey}
                             </span>
-                            <span className={`nr-status-chip ${job.status === "completed" ? "cached" : "failed"}`}>
+                            <span className={`nr-status-chip ${job.status === "completed" ? job.verified ? "cached" : "preview" : "failed"}`}>
                               {job.variantLabel}
                             </span>
                           </div>
                           <div className="nr-preview-meta-row mono">
                             <span>
-                              {job.durationMs}ms · {job.cacheHits}H/{job.cacheMisses}M
+                              {job.verified ? t(locale, "verified") : job.status === "failed" ? t(locale, "runFailed") : t(locale, "demo")} · {job.durationMs}ms · {job.cacheHits}H/{job.cacheMisses}M
                             </span>
                             <span style={{ color: "#6ee7b7" }}>
                               ${job.costSavedUsd.toFixed(3)} saved

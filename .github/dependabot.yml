@@ -10,7 +10,7 @@ updates:
         patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
       vite:
         patterns: ["vite", "@vitejs/plugin-react"]
-    # Upgrade runtime/types and build plugins together in a tested migration.
+    # Migrate the Node 20 build floor, framework peers and compiler together.
     ignore:
       - dependency-name: "react"
         versions: ["19.x"]
@@ -21,11 +21,13 @@ updates:
       - dependency-name: "@types/react-dom"
         versions: ["19.x"]
       - dependency-name: "vite"
-        versions: ["8.x"]
+        versions: ["7.x", "8.x"]
       - dependency-name: "@vitejs/plugin-react"
-        versions: ["6.x"]
+        versions: ["5.x", "6.x"]
       - dependency-name: "typescript"
-        versions: ["7.x"]
+        versions: ["6.x", "7.x"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

@@ -366,14 +366,15 @@ export class NodeMediaExecutor implements MediaExecutor {
           const factor = bounded(num("factor", 1.25), 0.25, 4);
           const duration = seconds(p) / factor;
           const fps = p.fps ?? 30;
-          // FFmpeg 8 can stall on an infinite apad even with output -t. End both filters explicitly.
+          // FFmpeg 8.0.1 can deadlock when atempo and apad share a graph at >1×.
+          // Limit audio with atrim and cap both streams at the measured video endpoint.
           const end = duration.toFixed(6);
           const vf = `settb=AVTB,setpts=(PTS-STARTPTS)/${factor},fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=duration=${end}`;
           args = ["-i", src, "-vf", vf];
           if (streamInfo(p).audio) {
             const af = boolParam(params, "preservePitch", true)
               ? tempoFilters(factor) : `aresample=48000,asetrate=${Math.round(48_000 * factor)},aresample=48000`;
-            args.push("-af", `${af},apad=whole_dur=${end},atrim=duration=${end}`);
+            args.push("-af", `${af},atrim=duration=${end}`);
           }
           args.push("-t", end);
           break;

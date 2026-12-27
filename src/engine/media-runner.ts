@@ -185,8 +185,8 @@ async function concatPlan(files: string[], params: MediaOperationRequest["params
     graph.push(`[${i}:v:0]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v${i}]`);
     if (withAudio) {
       const source = streamInfo(probe).audio
-        ? `[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad`
-        : "anullsrc=r=48000:cl=stereo";
+        ? `[${i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur=${durations[i]}`
+        : `anullsrc=r=48000:cl=stereo:d=${durations[i]}`;
       graph.push(`${source},atrim=duration=${durations[i]},asetpts=PTS-STARTPTS[a${i}]`);
     }
   }
@@ -366,14 +366,16 @@ export class NodeMediaExecutor implements MediaExecutor {
           const factor = bounded(num("factor", 1.25), 0.25, 4);
           const duration = seconds(p) / factor;
           const fps = p.fps ?? 30;
-          const vf = `settb=AVTB,setpts=(PTS-STARTPTS)/${factor},fps=${fps},tpad=stop_mode=clone:stop_duration=1`;
+          // FFmpeg 8 can stall on an infinite apad even with output -t. End both filters explicitly.
+          const end = duration.toFixed(6);
+          const vf = `settb=AVTB,setpts=(PTS-STARTPTS)/${factor},fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=duration=${end}`;
           args = ["-i", src, "-vf", vf];
           if (streamInfo(p).audio) {
             const af = boolParam(params, "preservePitch", true)
               ? tempoFilters(factor) : `aresample=48000,asetrate=${Math.round(48_000 * factor)},aresample=48000`;
-            args.push("-af", `${af},apad`);
+            args.push("-af", `${af},apad=whole_dur=${end},atrim=duration=${end}`);
           }
-          args.push("-t", String(duration));
+          args.push("-t", end);
           break;
         }
         case "video.concat":
@@ -409,7 +411,7 @@ export class NodeMediaExecutor implements MediaExecutor {
             ? ["-i", file("background")]
             : ["-f", "lavfi", "-i", `color=black:s=${p.width}x${p.height}:d=${duration}`];
           const graph = [
-            `[1:v]scale=${size},setsar=1,fps=${p.fps ?? 30},tpad=stop_mode=clone:stop=-1[bg]`,
+            `[1:v]scale=${size},setsar=1,fps=${p.fps ?? 30},tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration}[bg]`,
             `[0:v]format=rgba,colorkey=0x${color}:${similarity}:${blend}[keyed]`,
             "[bg][keyed]overlay=shortest=1[out]",
           ].join(";");
@@ -428,15 +430,17 @@ export class NodeMediaExecutor implements MediaExecutor {
           args = ["-i", file("audio"), "-vn", "-af", `loudnorm=I=${num("targetLufs", -14)}:TP=${num("truePeakDb", -1.5)}:LRA=11:print_format=json`, "-ar", "48000"];
           break;
         case "audio.mix_duck": {
+          const voice = file("voice");
+          const duration = seconds(await probeMediaFile(voice, signal)).toFixed(6);
           const gain = bounded(num("musicGainDb", -8), -24, 6);
           const duck = Math.abs(bounded(num("duckDb", -12), -30, -2));
           const graph = [
             "[0:a]asplit=2[voice][key]",
-            `[1:a]volume=${gain}dB,apad[bed]`,
+            `[1:a]volume=${gain}dB,apad=whole_dur=${duration},atrim=duration=${duration}[bed]`,
             `[bed][key]sidechaincompress=threshold=0.025:ratio=${1 + duck / 2}:attack=20:release=250[ducked]`,
             "[voice][ducked]amix=inputs=2:duration=first:normalize=0[out]",
           ].join(";");
-          args = ["-i", file("voice"), "-i", file("music"), "-filter_complex", graph, "-map", "[out]"];
+          args = ["-i", voice, "-i", file("music"), "-filter_complex", graph, "-map", "[out]"];
           break;
         }
         case "audio.silence_cut": {

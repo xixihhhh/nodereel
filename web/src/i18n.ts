@@ -201,6 +201,8 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
 
 export function detectInitialLocale(): Locale {
   try {
+    const lang = new URLSearchParams(window.location.search).get("lang");
+    if (lang === "zh" || lang === "en") return lang;
     const saved = localStorage.getItem("nodereel_locale_v1");
     if (saved === "zh" || saved === "en") return saved;
   } catch {

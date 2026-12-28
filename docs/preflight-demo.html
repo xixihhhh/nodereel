@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; worker-src 'self'; form-action 'none'; base-uri 'none'" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10161b" />
+    <meta name="color-scheme" content="dark" />
+    <title>ComfyUI preflight and Run-Diff demo | NodeReel</title>
+    <meta name="description" content="Inspect four real ZIP inventories, remove a model and replay cache changes. 核对四套交付清单，模拟 ComfyUI 缺失依赖，对比裁切后的缓存命中。" />
+    <link rel="canonical" href="https://xixihhhh.github.io/nodereel/preflight-demo.html" />
+    <meta property="og:site_name" content="NodeReel" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="ComfyUI preflight and Run-Diff demo | NodeReel" />
+    <meta property="og:description" content="Inspect four real ZIP inventories, remove a model and replay cache changes. 核对四套交付清单，模拟 ComfyUI 缺失依赖，对比裁切后的缓存命中。" />
+    <meta property="og:url" content="https://xixihhhh.github.io/nodereel/preflight-demo.html" />
+    <meta property="og:image" content="https://xixihhhh.github.io/nodereel/assets/social-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='0' y='0' width='32' height='32' rx='7' fill='%232b766a'/%3E%3Cpath d='M7 9h18v12H7zM12 25h8' stroke='white' fill='none' stroke-width='2'/%3E%3C/svg%3E" />
+    <style>
+:root {
+  color-scheme: dark;
+  --bg: #10161b;
+  --panel: #1d2932;
+  --line: #354651;
+  --ink: #f1f7fb;
+  --muted: #b1c3d1;
+  --accent: #8fded1;
+  --warning: #ffbd82;
+  --logo: #267364;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+body {
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 0 clamp(16px, 4vw, 38px);
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+button, input { font: inherit; color: inherit; }
+button, summary { cursor: pointer; }
+button {
+  min-height: 40px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 14px;
+}
+button:hover { border-color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+a { color: var(--accent); text-underline-offset: 4px; }
+a:hover { color: var(--ink); }
+header, nav, .brand, footer { display: flex; align-items: center; gap: 18px; }
+header, footer { justify-content: space-between; font-size: 14px; }
+header { min-height: 72px; border-bottom: 1px solid var(--line); }
+.brand { gap: 10px; font-size: 18px; letter-spacing: -.02em; }
+.brand span {
+  display: grid;
+  place-items: center;
+  background: var(--logo);
+  color: #fff;
+  font: 800 14px ui-monospace, Menlo, monospace;
+  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+}
+nav a { color: var(--ink); text-decoration: none; font-weight: 550; }
+nav a:hover { color: var(--accent); }
+h1, h2, h3, p, figure { margin: 0; }
+h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+h1 { margin-top: 32px; font-size: clamp(31px, 4vw, 46px); letter-spacing: -.04em; }
+h2 { font-size: clamp(21px, 2.4vw, 25px); letter-spacing: -.025em; }
+h3 { font-size: 17px; }
+p { color: var(--muted); }
+h1 + p, h2 + p { margin-top: 8px; }
+section { margin-top: 32px; }
+footer { margin: 34px 0; border-top: 1px solid var(--line); padding: 21px 0; flex-wrap: wrap; }
+footer p { max-width: 76ch; }
+@media (max-width: 620px) {
+  header { min-height: 62px; gap: 6px; }
+  .brand { gap: 7px; font-size: 16px; }
+  .brand span { width: 28px; height: 28px; font-size: 12px; }
+  nav { gap: 12px; font-size: 13px; }
+  nav button { padding-inline: 10px; }
+  h1 { margin-top: 24px; }
+  section { margin-top: 25px; }
+  body { font-size: 15px; }
+}
+@media (max-width: 350px) {
+  .brand span { display: none; }
+  nav { gap: 8px; }
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(28px, 5vw, 64px);
+}
+section { min-width: 0; }
+h2 + p, #description, #explain, details { font-size: 15px; }
+code, pre, dd { font: 14px/1.5 var(--mono); overflow-wrap: anywhere; }
+small { display: block; font-size: 14px; color: var(--muted); margin-bottom: 2px; }
+.dependencies { margin-top: 14px; }
+.dependencies > div, #result, .archive, #files li, .row, .controls, .trim, .metrics {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dependencies > div { padding: 10px 0; border-top: 1px solid var(--line); }
+.dependencies button { flex-shrink: 0; font-size: 13px; min-width: 126px; }
+.restore { color: var(--warning); border-color: currentColor; }
+#result {
+  margin-top: 8px;
+  padding: 12px 14px;
+  background: #152e2c;
+  border-left: 3px solid currentColor;
+  color: var(--accent);
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+#result.blocked { color: var(--warning); background: #33291f; }
+#queued { font-size: 14px; }
+#reason { flex-basis: 100%; font-size: 14px; overflow-wrap: anywhere; }
+details { margin-top: 14px; }
+summary { color: var(--accent); padding: 5px 0; }
+details p { margin: 8px 0; }
+pre, dl { margin: 8px 0; padding: 14px; background: #0a1015; border-radius: 8px; }
+pre { max-height: 320px; overflow: auto; white-space: pre-wrap; }
+dt { margin-bottom: 3px; font-size: 14px; }
+dd { margin: 0; color: var(--muted); font-size: 12px; }
+dd + dt { margin-top: 14px; }
+.tabs { display: flex; gap: 4px; margin: 16px 0; border-bottom: 1px solid var(--line); }
+.tabs button {
+  color: var(--muted);
+  flex: 1;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding-inline: 4px;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+.archive { flex-wrap: wrap; gap: 3px 10px; }
+.archive h3 { overflow-wrap: anywhere; }
+#files { list-style: none; margin: 9px 0 14px; min-height: 140px; padding: 0; }
+#files li { min-height: 35px; border-bottom: 1px solid #29363e; }
+#files li::before { content: ""; width: 8px; height: 10px; border: 1px solid #90a6b4; border-radius: 2px; flex: none; }
+#files code { margin-right: auto; }
+#size, #files span { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.diff { border-top: 1px solid var(--line); margin-top: 25px; padding-top: 22px; }
+.row, .controls { flex-wrap: wrap; gap: 16px 26px; }
+.buttons { display: flex; gap: 9px; }
+#change { background: var(--accent); border-color: var(--accent); color: #0a2824; }
+#change:hover { background: #acefe5; }
+.controls { margin: 14px 0; }
+.trim { flex: 1 1 330px; min-width: 0; gap: 14px; font-size: 15px; }
+#trim { flex: 1; min-width: 40px; margin: 0; height: 38px; cursor: ew-resize; accent-color: var(--accent); }
+output { font: 600 16px var(--mono); }
+.metrics { gap: 24px; font-size: 15px; flex-wrap: wrap; }
+.metrics > span:first-child, .hit { color: var(--accent); }
+.metrics > span:last-child, .miss { color: var(--warning); }
+.metrics i { font-size: 19px; font-style: normal; }
+.metrics b { font-variant-numeric: tabular-nums; display: inline-block; width: 2ch; text-align: right; }
+.graph {
+  background: radial-gradient(#263641 1px, transparent 1.3px) 0 0 / 16px 16px, #0a1118;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 5px;
+}
+svg { display: block; width: 100%; }
+path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; opacity: .8; }
+path.miss { stroke-dasharray: 5 3; }
+rect { stroke: currentColor; stroke-width: 1.25; fill: #102d2d; }
+.miss rect { fill: #34291e; }
+text { fill: currentColor; text-anchor: middle; dominant-baseline: middle; font-size: 16px; font-weight: 620; }
+#explain { margin-top: 13px; }
+@media (max-width: 810px) {
+  .workspace { grid-template-columns: 1fr; gap: 0; }
+  .workspace > section + section { border-top: 1px solid var(--line); padding-top: 22px; }
+  .metrics { gap: 16px; }
+  #files { min-height: auto; }
+}
+@media (max-width: 740px) {
+  svg { max-width: 470px; margin: auto; }
+  text { font-size: 15px; }
+}
+@media (max-width: 460px) {
+  .dependencies button { min-width: 116px; padding-inline: 8px; }
+  .tabs { gap: 1px; }
+  .tabs button { padding-inline: 2px; font-size: 13px; }
+  .controls { gap: 5px; }
+  .metrics { width: 100%; gap: 4px; font-size: 14px; }
+  .trim { gap: 9px; }
+  code { font-size: 13px; }
+  .graph { padding: 0; }
+}
+</style>
+    <script>document.addEventListener("DOMContentLoaded", () => {
+(function(){"use strict";function u(t){return!!(t&&typeof t=="object"&&!Array.isArray(t))}function J(t,s){let o=t;if(typeof t=="string"){if(t.length>4194304)throw new Error(`${s} exceeds 4 MiB.`);try{o=JSON.parse(t)}catch{throw new Error(`Supply valid ${s} JSON.`)}}if(!u(o))throw new Error(`Supply a ${s} JSON object.`);return o}const ee=/^(?:ckpt_name|checkpoint|unet_name|vae_name|lora_name|clip_name\d*|control_net_name|model_name|diffusion_model|style_model_name|clip_vision|upscale_model_name)$/,W=/\.(?:safetensors|ckpt|pt|pth|bin|gguf|onnx)$/i,H=/^(?!__proto__$|constructor$|prototype$)[a-zA-Z0-9_.:-]{1,100}$/,A=t=>[...new Set(t)].sort();function te(t,s){const o=J(t,"ComfyUI workflow"),c=u(o.prompt)?o.prompt:o,m=Array.isArray(c.nodes),g=Object.create(null),h=[],i=new Map,z=[],U=(e,a,d)=>{if(!H.test(e)||Object.hasOwn(g,e)||typeof a!="string"||!a.trim()||!u(d))throw new Error("Each ComfyUI node needs a unique ID, class and input object.");g[e]={class_type:a,inputs:d},i.set(e,[]);for(const[p,l]of Object.entries(d))typeof l=="string"&&(ee.test(p)||W.test(l))&&l!=="none"&&z.push({type:a,field:p,value:l}),Array.isArray(l)&&(l.length!==2||!H.test(String(l[0]))||!Number.isSafeInteger(l[1])||l[1]<0?h.push(`Invalid connection on ${e}.${p}`):i.get(e).push(String(l[0])))};if(m){for(const e of c.nodes){if(!u(e)||typeof e.id!="string"&&typeof e.id!="number")throw new Error("Invalid ComfyUI editor node.");if(U(String(e.id),e.type,{}),Array.isArray(e.widgets_values))for(const a of e.widgets_values)typeof a=="string"&&W.test(a)&&z.push({type:String(e.type),field:"",value:a})}if(Array.isArray(c.links))for(const e of c.links){const a=Array.isArray(e)?e[1]:u(e)?e.origin_id:void 0,d=Array.isArray(e)?e[3]:u(e)?e.target_id:void 0;i.has(String(d))?i.get(String(d)).push(String(a)):h.push("Invalid editor connection.")}h.push("Export the workflow in API format before queueing.")}else for(const[e,a]of Object.entries(c)){if(!u(a))throw new Error("Expected a ComfyUI node map in API format.");U(e,a.class_type,a.inputs)}if(!i.size||i.size>1024)throw new Error("Choose a workflow with 1–1024 nodes.");const $=new Set,f=new Set,b=e=>{if(!f.has(e)){if(!i.has(e)){h.push(`Missing connected node ${e}.`);return}if($.has(e)){h.push(`Connection cycle at node ${e}.`);return}$.add(e);for(const a of i.get(e))b(a);$.delete(e),f.add(e)}};for(const e of i.keys())b(e);const x=A(Object.values(g).map(e=>e.class_type)),v=s===void 0||s===""?null:J(s,"object_info"),S=v?x.filter(e=>!Object.hasOwn(v,e)||!u(v[e])):[],k=[],_=[];for(const{type:e,field:a,value:d}of z){const p=v?.[e],l=u(p)&&u(p.input)?p.input:{},w={...u(l.required)?l.required:{},...u(l.optional)?l.optional:{}},N=(a?[w[a]]:Object.values(w)).flatMap(y=>Array.isArray(y)?Array.isArray(y[0])?[y[0]]:u(y[1])&&Array.isArray(y[1].options)?[y[1].options]:[]:[]);N.length?N.some(y=>y.includes(d))||k.push(d):_.push(d)}if(v&&!m)for(const[e,{class_type:a,inputs:d}]of Object.entries(g)){const p=v[a],l=u(p)&&u(p.input)&&u(p.input.required)?p.input.required:{};for(const w of Object.keys(l))Object.hasOwn(d,w)||h.push(`Missing input ${e}.${w}.`)}return x.some(e=>e==="SaveImage"||e==="PreviewImage")||h.push("Connect a SaveImage or PreviewImage node."),{workflow:m?c:g,prompt:m?void 0:g,report:{format:m?"editor":"api",nodeCount:i.size,requiredNodes:x,requiredModels:A(z.map(e=>e.value)),missingNodes:S,missingModels:A(k),uncheckedModels:A(_),inventoryChecked:!!v,issues:A(h),ready:!!(v&&!h.length&&!k.length&&!S.length&&!_.length)}}}const R={nodes:[{id:"src",type:"input.media",position:{x:0,y:304},params:{filePath:"sample://local-delivery"}},{id:"trim",type:"video.trim",position:{x:305,y:304},params:{startSec:.2,endSec:1.8}},{id:"srt",type:"input.text",position:{x:305,y:608},params:{text:`1
+00:00:00,040 --> 00:00:00,760
+Chapter 01
+
+2
+00:00:00,800 --> 00:00:01,560
+Behind the scenes
+`}},{id:"extract",type:"video.extract_audio",position:{x:610,y:0},params:{format:"wav",sampleRate:48e3}},{id:"level",type:"audio.normalize_lufs",position:{x:915,y:0},params:{targetLufs:-14,truePeakDb:-1.5}},{id:"burn",type:"video.burn_subtitles",position:{x:610,y:456},params:{fontSize:24,marginBottom:26,stylePreset:"clean_box"}},{id:"master",type:"video.mux_audio",position:{x:915,y:456},params:{}},{id:"save",type:"output.save_asset",position:{x:1220,y:0},params:{filename:"chapter.mp4"}},{id:"sheet",type:"video.contact_sheet",position:{x:1220,y:304},params:{}},{id:"shots",type:"ecosystem.shot_manifest",position:{x:1220,y:608},params:{title:"Podcast chapter",fps:"source",aspectRatio:"16:9"}},{id:"saveShots",type:"output.save_asset",position:{x:1525,y:608},params:{filename:"shot-manifest.json"}},{id:"zip",type:"output.zip_bundle",position:{x:1525,y:304},params:{bundleName:"podcast-chapter.zip",entryNames:"chapter.mp4,chapter.srt,contact-sheet.png,shot-manifest.json"}}],edges:[{id:"src-video-trim-video",source:"src",sourcePort:"video",target:"trim",targetPort:"video"},{id:"trim-video-extract-video",source:"trim",sourcePort:"video",target:"extract",targetPort:"video"},{id:"extract-audio-level-audio",source:"extract",sourcePort:"audio",target:"level",targetPort:"audio"},{id:"trim-video-burn-video",source:"trim",sourcePort:"video",target:"burn",targetPort:"video"},{id:"srt-text-burn-subtitle",source:"srt",sourcePort:"text",target:"burn",targetPort:"subtitle"},{id:"burn-video-master-video",source:"burn",sourcePort:"video",target:"master",targetPort:"video"},{id:"level-audio-master-audio",source:"level",sourcePort:"audio",target:"master",targetPort:"audio"},{id:"master-video-save-asset",source:"master",sourcePort:"video",target:"save",targetPort:"asset"},{id:"master-video-sheet-video",source:"master",sourcePort:"video",target:"sheet",targetPort:"video"},{id:"master-video-shots-video",source:"master",sourcePort:"video",target:"shots",targetPort:"video"},{id:"srt-text-shots-subtitle",source:"srt",sourcePort:"text",target:"shots",targetPort:"subtitle"},{id:"shots-manifest-saveShots-asset",source:"shots",sourcePort:"manifest",target:"saveShots",targetPort:"asset"},{id:"master-video-zip-assets",source:"master",sourcePort:"video",target:"zip",targetPort:"assets"},{id:"srt-text-zip-assets",source:"srt",sourcePort:"text",target:"zip",targetPort:"assets"},{id:"sheet-image-zip-assets",source:"sheet",sourcePort:"image",target:"zip",targetPort:"assets"},{id:"shots-manifest-zip-manifest",source:"shots",sourcePort:"manifest",target:"zip",targetPort:"manifest"}]},K=[{id:"local-delivery",name:"Local delivery",nameZh:"本地交付",nodes:5,archive:"delivery.zip",bytes:336509,sha256:"f054a9fe1f405d3685db1daa900d9070796e61e995bbf710db409ab65e107da6",files:[{name:"artifact_01.mp4",bytes:333044,sha256:"286722696365b763229b7ea5faf6e89f7f4c751baf1775402e8f2d7b38b51a73"},{name:"artifact_02.json",bytes:3229,sha256:"22613d8b50325d9723b0e94f1645f492c0539183984b24ab6e905c033954bd24"}]},{id:"podcast-chapter-cut",name:"Podcast chapter cut",nameZh:"播客章节精剪",nodes:12,archive:"podcast-chapter.zip",bytes:624780,sha256:"7f73d827a96e0a673c672b7e5e38aa71e69b3c06c9c54b12b96827b37aa54109",files:[{name:"chapter.mp4",bytes:511512,sha256:"e3c8cf051dec68a992f79ce56ee6bd1cd330317e18669ea7d60199522357b3c4"},{name:"chapter.srt",bytes:94,sha256:"d196588a4f3e38bcf0dbe4abbe98fb0ec15338290dd69d305624e041cab242cd"},{name:"contact-sheet.png",bytes:111410,sha256:"5311feb7c6528cd1ddc570a036049b8604b90133fde9b6cd1bfd17b6612b8469"},{name:"shot-manifest.json",bytes:1324,sha256:"dc7182aea76addc6233744af808b90c4bfc14d347726e9fb26c2b16355574d26"}]},{id:"social-multi-aspect-pack",name:"Social multi-aspect pack",nameZh:"多画幅社媒交付包",nodes:11,archive:"social-pack.zip",bytes:1321423,sha256:"c8b7ae3fbbe8dbb6e15a1ec7eced4a814a0042cfe1f1e748f9c78dacd2be5e72",files:[{name:"portrait.mp4",bytes:449961,sha256:"824425d6f103fd74877786c817c65ded28e4048e0c269b456e6592b2a765f17c"},{name:"square.mp4",bytes:621853,sha256:"ecb3af8c2bdd3996388a2cfdedcbbfbf56739724681b4f9c97e49a44d66a2616"},{name:"portrait-sheet.png",bytes:67744,sha256:"257a39e927c31e10ddc56965683b25ed6a9ca48f33309c7bd32362320e423288"},{name:"square-sheet.png",bytes:181427,sha256:"201dfec04d1d2f8a3ad45147e5a45d66cfd7c2a02e004b8fad9e7684aaa9830c"}]},{id:"comfyui-workflow-bridge",name:"ComfyUI workflow bridge",nameZh:"ComfyUI 工作流桥接",nodes:3,archive:"comfyui-workflow.zip",bytes:105977,sha256:"e37e5d07c6df5736df85d7b3d78bcf1e9378f66ab7a57eab4ad12a8cfd7f0d28",files:[{name:"preflight.json",bytes:273,sha256:"6a851e3279ed16d975203b0d91a1b83ec7cf3f597f81259fab288f28f819df30"},{name:"workflow.json",bytes:476,sha256:"7442bce9d7947eb383c2019b2f7afbf253fd5749b23d2821ad8ea8619afc7997"},{name:"contact-sheet.png",bytes:104890,sha256:"cc9ea482c846805de6c50c2b33187773d2d429c9755b8e6a5fca6eadf28d399a"}]}],se=[{startSec:.2,hits:["srt","src","trim","extract","burn","level","master","shots","sheet","save","saveShots","zip"]},{startSec:.19,hits:["srt","src"]},{startSec:.18,hits:["srt","src"]},{startSec:.17,hits:["srt","src"]},{startSec:.16,hits:["srt","src"]},{startSec:.15,hits:["srt","src"]},{startSec:.14,hits:["srt","src"]},{startSec:.13,hits:["srt","src"]},{startSec:.12,hits:["srt","src"]}],r=t=>document.getElementById(t),oe=[...document.querySelectorAll("[data-zh]")].map(t=>({el:t,en:t.textContent})),E=new URL(location.href);let B=/^(zh|zh-cn)/i.test(E.searchParams.get("lang")||navigator.language);const n=(t,s)=>B?s:t;function X(){document.documentElement.lang=n("en","zh-CN");for(const{el:s,en:o}of oe)s.textContent=n(o,s.dataset.zh);r("language").textContent=n("中文","English");const t=n("en","zh");r("studio").href=(E.protocol==="file:"?"https://xixihhhh.github.io/nodereel/":"./")+"?lang="+t,ne()}r("language").addEventListener("click",()=>{B=!B,/^https?:$/.test(E.protocol)&&(E.searchParams.set("lang",n("en","zh")),history.replaceState(null,"",E)),X()});const F="Studio2x.pth",T="DemoFrameUpscale",re={1:{class_type:"LoadImage",inputs:{image:"contact-sheet.png"}},2:{class_type:"UpscaleModelLoader",inputs:{model_name:F}},3:{class_type:T,inputs:{image:["1",0],model:["2",0]}},4:{class_type:"SaveImage",inputs:{images:["3",0],filename_prefix:"NodeReel"}}};let I=!0,j=!0;function Z(){const{report:t}=te(re,{LoadImage:{},SaveImage:{},UpscaleModelLoader:{input:{required:{model_name:[I?[F]:[]]}}},...j?{[T]:{}}:{}});r("model").textContent=F,r("custom").textContent=T,r("remove-model").textContent=I?n("Remove model","移除模型"):n("Restore model","恢复模型"),r("remove-node").textContent=j?n("Remove node","移除节点"):n("Restore node","恢复节点"),r("remove-model").classList.toggle("restore",!I),r("remove-node").classList.toggle("restore",!j),r("result").classList.toggle("blocked",!t.ready),r("decision").textContent=t.ready?n("Preflight passed","预检通过"):n("Submission blocked","已拦截提交");const s=[...t.missingModels,...t.missingNodes].join(n(" and ","、"));r("reason").textContent=t.ready?n("All dependencies found. This check submits nothing.","依赖齐全。此预检不会提交任务。"):n("Missing "+s+". Restore to pass.","缺少 "+s+"，请恢复后再试。"),r("report").textContent=JSON.stringify(t,null,2)}r("remove-model").onclick=()=>{I=!I,Z()},r("remove-node").onclick=()=>{j=!j,Z()};const Y=[...document.querySelectorAll("#templates button")];let q=1;const G=t=>t<1e3?t+" B":(t/1e3).toFixed(1)+" kB";function Q(){const t=K[q],s=[n("One second of video and the source probe. The same cut also saves as master.mp4.","一秒成片和素材探测信息。工作区另存同一段 master.mp4。"),n("Burned subtitles, a −14 LUFS target and a shot list linked to chapter.mp4.","章节成片烧录字幕，响度目标为 −14 LUFS，分镜清单引用包内视频。"),n("Watermarked 1080 × 1920 and 1080 × 1080 exports, each with a frame sheet.","带水印的 1080 × 1920 和 1080 × 1080 视频，各附一张帧接触表。"),n("The default bridge packages a reference and workflow offline. No server or model is needed.","默认桥接模板离线打包参考图、工作流和清单，无需模型或服务。")];Y.forEach((o,c)=>{const m=K[c];o.setAttribute("aria-pressed",String(c===q)),o.title=n(m.name,m.nameZh),o.dataset.template=m.id}),r("zip").textContent=t.archive,r("size").textContent=t.nodes+n(" nodes"," 个节点")+" · "+G(t.bytes),r("description").textContent=s[q],r("files").replaceChildren(),r("digests").replaceChildren();for(const o of[{...t,name:t.archive},...t.files]){const c=document.createElement("dt"),m=document.createElement("dd");if(c.textContent=o.name,m.textContent=o.sha256,r("digests").append(c,m),o.name===t.archive)continue;const g=document.createElement("li"),h=document.createElement("code"),i=document.createElement("span");h.textContent=o.name,i.textContent=G(o.bytes),g.append(h,i),r("files").append(g)}}Y.forEach((t,s)=>t.onclick=()=>{q=s,Q()});const D={src:[0,1,"Source","原素材"],trim:[1,1,"Trim","裁切"],srt:[1,2,"Subtitles","字幕输入"],extract:[2,0,"Audio","提取音频"],level:[3,0,"Level","响度"],burn:[2,1,"Burn SRT","烧录字幕"],master:[3,1,"Mux","合成"],save:[4,0,"Save MP4","保存成片"],sheet:[4,1,"Frames","接触表"],shots:[4,2,"Shot list","分镜清单"],saveShots:[5,2,"Save JSON","保存清单"],zip:[5,1,"ZIP","打包"]},V=matchMedia("(max-width: 740px)"),M=document.querySelector("#dag");function P(t,s){const o=document.createElementNS("http://www.w3.org/2000/svg",t);for(const[c,m]of Object.entries(s))o.setAttribute(c,String(m));return o}function ae(t){const s=V.matches,o=s?78:174,c=s?130:92,m=s?110:128,g=s?44:46,h=(s?g:m)/2,i=(f,b)=>s?[b,f]:[f,b],[z,U]=i(6*o,3.12*c);M.setAttribute("viewBox",`0 0 ${z} ${U}`),M.replaceChildren();const $=P("defs",{});for(const f of["hit","miss"]){const b=P("marker",{id:f,class:f,markerUnits:"userSpaceOnUse",markerWidth:9,markerHeight:10,refX:9,refY:5,orient:"auto"});b.append(P("polygon",{points:"0,0 9,5 0,10",fill:"currentColor"})),$.append(b)}M.append($);for(const{source:f,target:b}of R.edges){const[x,v]=D[f],[S,k]=D[b],_=x===S?0:Math.sign(k-v)*10,e=(x+.5)*o+h,a=(v+.5)*c+_,d=(S+.5)*o-h,p=(k+.5)*c-_,l=(d-e)/2;let w=`M${i(e,a)} C${i(e+l,a)} ${i(d-l,p)} ${i(d,p)}`;if(x===S){const y=(s?m:g)/2,L=(x+.5)*o;w=`M${i(L,a+y)} L${i(L,p-y)}`}if(b==="zip"&&(f==="master"||f==="srt")){const y=(f==="master"?1:3)*c,L=s?13:20,ie=p+(f==="master"?-13:9);w=`M${i(e,a)} L${i(e+L,y)} ${i(d-L,y)} ${i(d,ie)}`}const N=t.has(b)?"hit":"miss";M.append(P("path",{d:w,class:N,"marker-end":`url(#${N})`}))}for(const{id:f}of R.nodes){const[b,x,v,S]=D[f],[k,_]=i((b+.5)*o,(x+.5)*c),e=t.has(f),a=P("g",{transform:`translate(${k} ${_})`,class:e?"hit":"miss","data-node":f}),d=P("text",{x:0,y:1});d.textContent=(e?"✓ ":"↻ ")+n(v,S),a.append(P("rect",{x:-m/2,y:-g/2,width:m,height:g,rx:8}),d),M.append(a)}}const C=r("trim");function O(){const t=se.find(c=>c.startSec===C.valueAsNumber),s=new Set(t.hits),o=t.startSec.toFixed(2)+n(" s"," 秒");r("time").textContent=o,C.setAttribute("aria-valuetext",o),r("hits").textContent=String(s.size),r("misses").textContent=String(R.nodes.length-s.size),r("explain").textContent=t.startSec===.2?n("All 12 nodes hit the warm cache. Drag left to change the trim start and see which outputs need rebuilding.","按原参数复跑，12 个节点全部命中缓存。向左拖动裁切起点，查看需要重算的分支。"):n(`0.20 s → ${o}. Cache hits fell from 12 to 2. The source clip and subtitle text stayed the same. Trim and its nine downstream nodes ran again.`,`0.20 秒 → ${o}。缓存命中从 12 降到 2。原素材和字幕不变，裁切及其下游 9 个节点重新运行。`),ae(s)}C.addEventListener("input",O),r("change").onclick=()=>{C.value=C.min,O()},r("reset").onclick=()=>{C.value=C.max,O()},V.addEventListener("change",O);function ne(){document.title=n("ComfyUI preflight and Run-Diff demo","ComfyUI 预检与运行对比")+" | NodeReel",document.querySelector("footer a").href="https://github.com/xixihhhh/nodereel"+n("#readme","/blob/main/README.zh-CN.md"),Z(),Q(),O()}X(),"serviceWorker"in navigator&&/^https?:$/.test(location.protocol)&&navigator.serviceWorker.register("./sw.js").catch(()=>{})})();
+
+    });</script>
+  </head>
+  <body>
+    <header>
+      <strong class="brand"><span aria-hidden="true">NR</span>NodeReel</strong>
+      <nav>
+        <a id="studio" href="./" data-zh="打开工作台">Open Studio</a>
+        <button id="language" type="button" aria-label="Switch language / 切换语言">中文</button>
+      </nav>
+    </header>
+    <main>
+      <h1 data-zh="ComfyUI 预检与 Run-Diff">ComfyUI preflight and Run-Diff</h1>
+      <p data-zh="花 15 秒移除一个模型，再拖动裁切起点。无需安装 Node、FFmpeg 或 ComfyUI，也不需要密钥。">Remove a model and move a trim point in 15 seconds. No Node, FFmpeg, ComfyUI or API key required.</p>
+      <noscript>
+        <p>Enable JavaScript to test a missing model or replay nine local runs. Changing the trim start from 0.20 to 0.12 seconds cut cache hits from 12 to 2.</p>
+        <p lang="zh-CN">启用 JavaScript 后可模拟模型缺失并回放九次本地运行。将起点从 0.20 秒改为 0.12 秒，缓存命中从 12 个降到 2 个。</p>
+      </noscript>
+      <div class="workspace">
+        <section aria-labelledby="check-title">
+          <h2 id="check-title" data-zh="提交前检查">Check before queueing</h2>
+          <p data-zh="从模拟的 ComfyUI 环境中移除依赖，页面会立即重新预检。">Remove a dependency from a sample ComfyUI inventory to rerun the check.</p>
+          <div class="dependencies">
+            <div>
+              <div><small data-zh="放大模型">Upscale model</small><code id="model"></code></div>
+              <button id="remove-model" type="button"></button>
+            </div>
+            <div>
+              <div><small data-zh="自定义节点">Custom node</small><code id="custom"></code></div>
+              <button id="remove-node" type="button"></button>
+            </div>
+          </div>
+          <div id="result" role="status">
+            <strong id="decision"></strong>
+            <span id="queued" data-zh="已提交 0 个任务">0 jobs queued</span>
+            <p id="reason"></p>
+          </div>
+          <details>
+            <summary data-zh="查看预检 JSON">Inspect preflight JSON</summary>
+            <pre id="report"></pre>
+          </details>
+        </section>
+        <section aria-labelledby="templates-title">
+          <h2 id="templates-title" data-zh="四套免密钥交付模板">Four key-free deliveries</h2>
+          <div class="tabs" id="templates" role="group" aria-labelledby="templates-title">
+            <button type="button" data-zh="本地交付">Local</button>
+            <button type="button" data-zh="播客章节">Podcast</button>
+            <button type="button" data-zh="多画幅">Social</button>
+            <button type="button">ComfyUI</button>
+          </div>
+          <div aria-live="polite">
+            <div class="archive">
+              <h3 id="zip"></h3>
+              <span id="size"></span>
+            </div>
+            <ul id="files"></ul>
+            <p id="description"></p>
+          </div>
+          <details id="receipt">
+            <summary data-zh="查看本机 ZIP 和文件的 SHA-256">Inspect ZIP and file SHA-256 digests</summary>
+            <dl id="digests"></dl>
+          </details>
+        </section>
+      </div>
+      <section class="diff" aria-labelledby="diff-title">
+        <div class="row">
+          <h2 id="diff-title" data-zh="Run-Diff · 播客章节精剪">Run-Diff · Podcast chapter cut</h2>
+          <div class="buttons">
+            <button type="button" id="change" data-zh="改为 0.12 秒">Try 0.12 s</button>
+            <button type="button" id="reset" data-zh="还原 0.20 秒">Reset to 0.20 s</button>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="trim">
+            <label for="trim" data-zh="裁切起点">Trim start</label>
+            <input type="range" id="trim" min="0.12" max="0.20" step="0.01" value="0.20" />
+            <output id="time" for="trim"></output>
+          </div>
+          <div class="metrics" role="status">
+            <span><i aria-hidden="true">✓</i> <span data-zh="缓存命中">Cache hits</span> <b id="hits"></b></span>
+            <span><i aria-hidden="true">↻</i> <span data-zh="重算">Recomputed</span> <b id="misses"></b></span>
+          </div>
+        </div>
+        <div class="graph">
+          <svg id="dag" role="img" aria-labelledby="diff-title" aria-describedby="explain"></svg>
+        </div>
+        <p id="explain"></p>
+        <details>
+          <summary data-zh="实测数据来自哪里？">How was this measured?</summary>
+          <p data-zh="四份 ZIP 清单来自 NodeReel 在本机运行的真实样片。裁切滑块逐档回放九份运行记录，每次与 0.20 秒的热缓存基线对比。网页没有运行 FFmpeg。上方预检单独使用带放大模型和自定义节点的样例，直接调用 NodeReel 的检查器，不连接服务器。">The four ZIP lists come from local NodeReel exports of a test clip. The slider replays nine recorded runs against a warm 0.20 s baseline. The page never runs FFmpeg. Preflight uses NodeReel’s checker with a separate example graph and a simulated inventory, without contacting a server.</p>
+          <a href="https://github.com/xixihhhh/nodereel/blob/main/scripts/record-preflight-demo.mjs" data-zh="查看交付和缓存复测脚本">See the local recording script</a>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <p data-zh="需要导出自己的文件？用本地工作台或命令行运行模板。">To produce your own files, run a template in local Studio or the CLI.</p>
+      <a href="https://github.com/xixihhhh/nodereel#readme" data-zh="阅读使用指南">Read the guide</a>
+    </footer>
+  </body>
+</html>

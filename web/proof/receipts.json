@@ -1,0 +1,188 @@
+{
+  "deliveries": [
+    {
+      "id": "local-delivery",
+      "name": "Local delivery",
+      "nameZh": "本地交付",
+      "nodes": 5,
+      "archive": "delivery.zip",
+      "bytes": 336509,
+      "sha256": "f054a9fe1f405d3685db1daa900d9070796e61e995bbf710db409ab65e107da6",
+      "files": [
+        {
+          "name": "artifact_01.mp4",
+          "bytes": 333044,
+          "sha256": "286722696365b763229b7ea5faf6e89f7f4c751baf1775402e8f2d7b38b51a73"
+        },
+        {
+          "name": "artifact_02.json",
+          "bytes": 3229,
+          "sha256": "22613d8b50325d9723b0e94f1645f492c0539183984b24ab6e905c033954bd24"
+        }
+      ]
+    },
+    {
+      "id": "podcast-chapter-cut",
+      "name": "Podcast chapter cut",
+      "nameZh": "播客章节精剪",
+      "nodes": 12,
+      "archive": "podcast-chapter.zip",
+      "bytes": 624780,
+      "sha256": "7f73d827a96e0a673c672b7e5e38aa71e69b3c06c9c54b12b96827b37aa54109",
+      "files": [
+        {
+          "name": "chapter.mp4",
+          "bytes": 511512,
+          "sha256": "e3c8cf051dec68a992f79ce56ee6bd1cd330317e18669ea7d60199522357b3c4"
+        },
+        {
+          "name": "chapter.srt",
+          "bytes": 94,
+          "sha256": "d196588a4f3e38bcf0dbe4abbe98fb0ec15338290dd69d305624e041cab242cd"
+        },
+        {
+          "name": "contact-sheet.png",
+          "bytes": 111410,
+          "sha256": "5311feb7c6528cd1ddc570a036049b8604b90133fde9b6cd1bfd17b6612b8469"
+        },
+        {
+          "name": "shot-manifest.json",
+          "bytes": 1324,
+          "sha256": "dc7182aea76addc6233744af808b90c4bfc14d347726e9fb26c2b16355574d26"
+        }
+      ]
+    },
+    {
+      "id": "social-multi-aspect-pack",
+      "name": "Social multi-aspect pack",
+      "nameZh": "多画幅社媒交付包",
+      "nodes": 11,
+      "archive": "social-pack.zip",
+      "bytes": 1321423,
+      "sha256": "c8b7ae3fbbe8dbb6e15a1ec7eced4a814a0042cfe1f1e748f9c78dacd2be5e72",
+      "files": [
+        {
+          "name": "portrait.mp4",
+          "bytes": 449961,
+          "sha256": "824425d6f103fd74877786c817c65ded28e4048e0c269b456e6592b2a765f17c"
+        },
+        {
+          "name": "square.mp4",
+          "bytes": 621853,
+          "sha256": "ecb3af8c2bdd3996388a2cfdedcbbfbf56739724681b4f9c97e49a44d66a2616"
+        },
+        {
+          "name": "portrait-sheet.png",
+          "bytes": 67744,
+          "sha256": "257a39e927c31e10ddc56965683b25ed6a9ca48f33309c7bd32362320e423288"
+        },
+        {
+          "name": "square-sheet.png",
+          "bytes": 181427,
+          "sha256": "201dfec04d1d2f8a3ad45147e5a45d66cfd7c2a02e004b8fad9e7684aaa9830c"
+        }
+      ]
+    },
+    {
+      "id": "comfyui-workflow-bridge",
+      "name": "ComfyUI workflow bridge",
+      "nameZh": "ComfyUI 工作流桥接",
+      "nodes": 3,
+      "archive": "comfyui-workflow.zip",
+      "bytes": 105977,
+      "sha256": "e37e5d07c6df5736df85d7b3d78bcf1e9378f66ab7a57eab4ad12a8cfd7f0d28",
+      "files": [
+        {
+          "name": "preflight.json",
+          "bytes": 273,
+          "sha256": "6a851e3279ed16d975203b0d91a1b83ec7cf3f597f81259fab288f28f819df30"
+        },
+        {
+          "name": "workflow.json",
+          "bytes": 476,
+          "sha256": "7442bce9d7947eb383c2019b2f7afbf253fd5749b23d2821ad8ea8619afc7997"
+        },
+        {
+          "name": "contact-sheet.png",
+          "bytes": 104890,
+          "sha256": "cc9ea482c846805de6c50c2b33187773d2d429c9755b8e6a5fca6eadf28d399a"
+        }
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "startSec": 0.2,
+      "hits": [
+        "srt",
+        "src",
+        "trim",
+        "extract",
+        "burn",
+        "level",
+        "master",
+        "shots",
+        "sheet",
+        "save",
+        "saveShots",
+        "zip"
+      ]
+    },
+    {
+      "startSec": 0.19,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    },
+    {
+      "startSec": 0.18,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    },
+    {
+      "startSec": 0.17,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    },
+    {
+      "startSec": 0.16,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    },
+    {
+      "startSec": 0.15,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    },
+    {
+      "startSec": 0.14,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    },
+    {
+      "startSec": 0.13,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    },
+    {
+      "startSec": 0.12,
+      "hits": [
+        "srt",
+        "src"
+      ]
+    }
+  ]
+}

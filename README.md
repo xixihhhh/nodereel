@@ -7,6 +7,8 @@
 **Local-First Multimodal Node Workflow OS**  
 *Connect local media, FFmpeg, data transforms and optional model services on a node canvas. Run the same graph from the CLI or MCP and inspect each delivery receipt.*
 
+**[Try ComfyUI preflight and Run-Diff in 15 seconds](https://xixihhhh.github.io/nodereel/preflight-demo.html)** · Four real delivery lists, no install or API key
+
 [Browser preview](https://xixihhhh.github.io/nodereel/) · [简体中文](./README.zh-CN.md) · [Agent Skill](./skills/nodereel/SKILL.md) · [Releases](https://github.com/xixihhhh/nodereel/releases)
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)

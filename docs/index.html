@@ -3,44 +3,166 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>NodeReel — Local-First Multimodal Node Workflow OS</title>
-    <meta
-      name="description"
-      content="Local-first multimodal node workflow OS: infinite canvas, SQLite + SHA-256 content-addressed cache, 46 typed nodes, DaVinci Resolve FCPXML, CLI & MCP server. Preview offline in your browser. Local Studio runs FFmpeg and optional server-side BYOK requests."
-    />
     <meta name="theme-color" content="#0B0D10" />
     <meta name="color-scheme" content="dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>NodeReel — Local video workflows and ComfyUI preflight | 本地视频节点工作流</title>
+    <meta name="description" content="Inspect four key-free FFmpeg deliveries, check a ComfyUI graph and compare cached runs in 15 seconds. 本地视频节点工作流，免安装体验 ComfyUI 预检、Run-Diff 缓存对比与交付清单。" />
     <link rel="canonical" href="https://xixihhhh.github.io/nodereel/" />
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
-
-    <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="NodeReel — Local-First Multimodal Node Workflow OS" />
-    <meta
-      property="og:description"
-      content="46 typed nodes, 17 FFmpeg operations, optional BYOK, SHA-256 file checks, CSV batch matrix, CLI & 10-tool MCP server."
-    />
+    <meta property="og:site_name" content="NodeReel" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+    <meta property="og:title" content="NodeReel — Local video workflows and ComfyUI preflight | 本地视频节点工作流" />
+    <meta property="og:description" content="Inspect four key-free FFmpeg deliveries, check a ComfyUI graph and compare cached runs in 15 seconds. 本地视频节点工作流，免安装体验 ComfyUI 预检、Run-Diff 缓存对比与交付清单。" />
     <meta property="og:url" content="https://xixihhhh.github.io/nodereel/" />
     <meta property="og:image" content="https://xixihhhh.github.io/nodereel/assets/social-preview.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1280" />
     <meta property="og:image:height" content="640" />
-
-    <!-- Twitter Card -->
+    <meta property="og:image:alt" content="NodeReel node canvas, workflow library and run inspector" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="NodeReel — Local-First Multimodal Node Workflow OS" />
-    <meta
-      name="twitter:description"
-      content="Open-source Weavy/Flora × ComfyUI × n8n for video, audio & AI creators. Offline previews and optional BYOK."
-    />
+    <meta name="twitter:title" content="NodeReel — Local video workflows and ComfyUI preflight | 本地视频节点工作流" />
+    <meta name="twitter:description" content="Inspect four key-free FFmpeg deliveries, check a ComfyUI graph and compare cached runs in 15 seconds. 本地视频节点工作流，免安装体验 ComfyUI 预检、Run-Diff 缓存对比与交付清单。" />
     <meta name="twitter:image" content="https://xixihhhh.github.io/nodereel/assets/social-preview.png" />
+    <meta name="twitter:image:alt" content="NodeReel node canvas, workflow library and run inspector" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "NodeReel",
+        "url": "https://xixihhhh.github.io/nodereel/",
+        "description": "Inspect four key-free FFmpeg deliveries, check a ComfyUI graph and compare cached runs in 15 seconds. 本地视频节点工作流，免安装体验 ComfyUI 预检、Run-Diff 缓存对比与交付清单。",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Web, macOS, Windows, Linux",
+        "inLanguage": [
+          "en",
+          "zh-CN"
+        ],
+        "image": "https://xixihhhh.github.io/nodereel/assets/social-preview.png",
+        "license": "https://github.com/xixihhhh/nodereel/blob/main/LICENSE",
+        "downloadUrl": "https://github.com/xixihhhh/nodereel/releases",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Can the hosted editor produce my final video?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The hosted editor previews the workflow. Run local Studio or the CLI with FFmpeg and ffprobe to create and verify your own files."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does this demo connect to a ComfyUI server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. It checks a sample inventory in the browser and replays receipts from local runs. It sends no jobs and requires no model key."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "在线编辑器能直接输出我的成片吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "在线编辑器提供工作流预览。请在本机用工作台或命令行配合 FFmpeg 和 ffprobe 生成并核验实际文件。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "演示会连接我的 ComfyUI 服务吗？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "不会。页面在浏览器中核对示例清单并回放本地运行记录，不会提交任务，也不需要模型密钥。"
+            }
+          }
+        ]
+      }
+    </script>
+    <style>
+      /* The studio owns a fixed viewport. Keep the overview independently scrollable
+         when scripting is unavailable, with no document reflow on React mount. */
+      .overview { position: fixed; inset: 0; overflow: auto; background: #0B0D10; color: #ccd5e2;
+        font: 16px/1.65 system-ui, sans-serif; padding: clamp(20px, 5vw, 68px) max(5vw, (100vw - 1100px) / 2); }
+      .overview h1, .overview h2, .overview dt { color: #f4f7fb; line-height: 1.24; }
+      .overview h1 { font-size: clamp(38px, 6vw, 64px); letter-spacing: -.04em; margin: 0 0 12px; }
+      .overview a { color: #79dec9; text-underline-offset: .2em; }
+      .overview nav { display: flex; flex-wrap: wrap; gap: 8px 32px; padding-bottom: 24px; border-bottom: 1px solid #374152; }
+      .overview section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 5vw; }
+      .overview article { min-width: 0; overflow-wrap: anywhere; }
+      .overview dt { font-weight: 650; margin: 22px 0 6px; }
+      .overview dd { margin: 0; }
+    </style>
     <script type="module" crossorigin src="./app/index.js"></script>
     <link rel="stylesheet" crossorigin href="./app/index.css">
   </head>
-  <body style="margin:0;background:#0B0D10;color:#F1F5F9;">
-    <div id="root"></div>
+  <body>
+    <div id="root">
+      <main class="overview">
+        <h1>NodeReel</h1>
+        <nav>
+          <a href="./preflight-demo.html">Try ComfyUI preflight and Run-Diff in 15 seconds</a>
+          <a href="./preflight-demo.html?lang=zh" lang="zh-CN">15 秒体验 ComfyUI 预检与缓存对比</a>
+        </nav>
+        <section>
+          <article>
+            <h2>Trace a video workflow from source file to delivery ZIP.</h2>
+            <p>Enable JavaScript for the interactive demo and studio. Without it you can read this guide or browse the <a href="https://github.com/xixihhhh/nodereel#readme">setup instructions</a>.</p>
+            <dl>
+              <dt>Connect your media</dt>
+              <dd>Build a graph from 46 typed nodes on a zoomable canvas. Preview it in the browser, then use local Studio, the CLI or the MCP server to run the workflow. Local jobs use FFmpeg and ffprobe to inspect inputs and produce media files.</dd>
+              <dt>Choose a delivery without an API key</dt>
+              <dd>Make a one-second MP4 with a source probe, master a podcast chapter to -14 LUFS with burned subtitles, export portrait and square social cuts, or bundle a contact sheet with a ComfyUI workflow and checklist.</dd>
+              <dt>Check before queueing</dt>
+              <dd>Compare an API workflow against the available ComfyUI nodes and model names. Missing dependencies stop submission. The offline bridge can still package a reference image and workflow for someone else to inspect.</dd>
+              <dt>Find what changed</dt>
+              <dd>Run-Diff compares saved parameters, cache hits, timing and file digests from two runs. Change the chapter trim start from 0.20 to 0.12 seconds to see which branches run again. The source and subtitle inputs stay reusable.</dd>
+            </dl>
+            <h2>Frequently asked questions</h2>
+            <dl>
+              <dt>Can the hosted editor produce my final video?</dt>
+              <dd>The hosted editor previews the workflow. Run local Studio or the CLI with FFmpeg and ffprobe to create and verify your own files.</dd>
+              <dt>Does this demo connect to a ComfyUI server?</dt>
+              <dd>No. It checks a sample inventory in the browser and replays receipts from local runs. It sends no jobs and requires no model key.</dd>
+            </dl>
+          </article>
+          <article lang="zh-CN">
+            <h2>从素材到交付包，逐个查看节点的运行结果。</h2>
+            <p>互动演示和工作台需要 JavaScript。未启用时仍可阅读本页，或查看<a href="https://github.com/xixihhhh/nodereel/blob/main/README.zh-CN.md">中文安装指南</a>。</p>
+            <dl>
+              <dt>连接素材与处理节点</dt>
+              <dd>在可缩放画布上组合 46 种节点。先在浏览器里预览，再通过本地工作台、命令行或 MCP 服务运行。实际媒体处理由本机的 FFmpeg 和 ffprobe 完成。</dd>
+              <dt>四套免密钥交付模板</dt>
+              <dd>截取一秒 MP4 并附素材信息，制作响度目标为 -14 LUFS 的带字幕播客章节，输出竖屏和方形社媒视频，或打包帧接触表、ComfyUI 工作流与预检清单。</dd>
+              <dt>提交前先检查</dt>
+              <dd>将 API 工作流与 ComfyUI 的节点、模型清单逐项比对。缺少依赖时会拦截提交。使用离线桥接模板仍可打包参考图和工作流，交给同事复核。</dd>
+              <dt>找出重算原因</dt>
+              <dd>Run-Diff 可对比两次运行保存的参数、缓存命中、耗时和文件摘要。将播客章节的裁切起点从 0.20 秒改到 0.12 秒，查看下游重算范围。素材和字幕输入可继续复用。</dd>
+            </dl>
+            <h2>常见问题</h2>
+            <dl>
+              <dt>在线编辑器能直接输出我的成片吗？</dt>
+              <dd>在线编辑器提供工作流预览。请在本机用工作台或命令行配合 FFmpeg 和 ffprobe 生成并核验实际文件。</dd>
+              <dt>演示会连接我的 ComfyUI 服务吗？</dt>
+              <dd>不会。页面在浏览器中核对示例清单并回放本地运行记录，不会提交任务，也不需要模型密钥。</dd>
+            </dl>
+          </article>
+        </section>
+      </main>
+    </div>
   </body>
 </html>

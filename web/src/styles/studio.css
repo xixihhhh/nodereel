@@ -180,6 +180,15 @@ body,
   color: var(--ink-primary);
 }
 
+.nr-preflight-link {
+  color: #9cc7ff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 32px;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
 .nr-brand-ver {
   font-size: 10px;
   color: var(--ink-muted);
@@ -1375,10 +1384,17 @@ body,
   }
 }
 
-@media (max-width: 399px) {
+@media (max-width: 479px) {
   .nr-brand-title {
     display: none;
   }
+  .nr-preflight-link { font-size: 11px; }
+  .nr-preflight-link span { display: none; }
+}
+
+/* Keep room for the template picker alongside the new demo link. */
+@media (max-width: 359px) {
+  .nr-topbar .nr-btn:not(.nr-btn-primary) > svg { display: none; }
 }
 
 @media (max-width: 899px) {

@@ -40,23 +40,27 @@ describe("PWA scope", () => {
     const listeners: Record<string, (ev: TestEvent) => void> = {};
     const scope = "https://example.test/nodereel/";
     const remove = vi.fn(async () => true);
-    const open = vi.fn(async () => ({ match: async () => new Response("scope-only") }));
+    const worker = readFileSync("docs/sw.js", "utf8");
+    const current = worker.match(/const CACHE_NAME = '([^']+)'/)![1]!;
+    expect(current).toMatch(/^nodereel-pwa-v0\.4\.0-[0-9a-f]{10}$/);
+    const open = vi.fn(async () => ({ match: async (key: string) => new Response(key) }));
     const fetch = vi.fn(async () => { throw new Error("offline"); });
-    runInNewContext(readFileSync("docs/sw.js", "utf8"), {
+    runInNewContext(worker, {
       URL, Response, fetch,
       self: {
         registration: { scope }, location: new URL(scope), clients: { claim: vi.fn() },
         addEventListener: (type: string, handler: (ev: TestEvent) => void) => { listeners[type] = handler; },
       },
       caches: {
-        open, delete: remove, keys: async () => ["another-pwa-v1", "nodereel-pwa-v0.1.0", "nodereel-pwa-v0.4.0", "nodereel-other"],
+        open, delete: remove, keys: async () => ["another-pwa-v1", "nodereel-pwa-v0.1.0", "nodereel-pwa-v0.4.0", current, "nodereel-other"],
       },
     });
     let activated!: Promise<unknown>;
     listeners.activate!({ waitUntil(p) { activated = p; } });
     await activated;
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(2);
     expect(remove).toHaveBeenCalledWith("nodereel-pwa-v0.1.0");
+    expect(remove).toHaveBeenCalledWith("nodereel-pwa-v0.4.0");
     const respondWith = vi.fn();
     for (const url of ["https://example.test/other/", "https://example.test/nodereel-extra/", "https://example.test/other/app.js",
       "https://other.test/nodereel/", scope + "api/health", scope + "api/runs/1/stream"]) {
@@ -64,9 +68,12 @@ describe("PWA scope", () => {
     }
     expect(respondWith).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
-    listeners.fetch!({ request: { url: scope + "index.html", method: "GET", mode: "navigate" }, respondWith });
-    const cached = await respondWith.mock.calls[0]![0] as Response;
-    expect(await cached.text()).toBe("scope-only");
-    expect(open).toHaveBeenCalledWith("nodereel-pwa-v0.4.0");
+    for (const [route, expected] of [["index.html", "./index.html"], ["preflight-demo.html?lang=zh", "./preflight-demo.html"],
+      ["?lang=en", "./index.html"]] as const) {
+      listeners.fetch!({ request: { url: scope + route, method: "GET", mode: "navigate" }, respondWith });
+      const cached = await respondWith.mock.calls.at(-1)![0] as Response;
+      expect(await cached.text()).toBe(expected);
+    }
+    expect(open).toHaveBeenCalledWith(current);
   });
 });

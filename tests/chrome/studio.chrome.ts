@@ -136,6 +136,28 @@ it("runs four real local deliveries, downloads the ZIPs and compares any two his
     await page.getByTestId("compare-runs").click();
     await dialog.getByText("对比两次运行", { exact: true }).waitFor();
     await dialog.getByRole("button", { name: "关闭" }).click();
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await page.context().setOffline(true);
+    await page.goto(new URL("/preflight-demo.html?lang=en", page.url()).href);
+    for (const [id, name] of deliveries) {
+      await page.locator(`[data-template="${id}"]`).click();
+      expect(await page.locator("#zip").innerText()).toBe(name);
+    }
+    await page.locator("#remove-model").click();
+    await page.locator("#remove-node").click();
+    expect(JSON.parse(await page.locator("#report").textContent() ?? "")).toMatchObject({
+      missingModels: ["Studio2x.pth"], missingNodes: ["DemoFrameUpscale"], ready: false,
+    });
+    expect(await page.locator("#queued").innerText()).toBe("0 jobs queued");
+    expect(await page.locator("#dag g.hit").count()).toBe(12);
+    await page.locator("#change").click();
+    expect(await page.locator("#dag g.hit").count()).toBe(2);
+    expect(await page.locator("#dag g.miss").count()).toBe(10);
+    await page.locator("#language").click();
+    expect(await page.locator("#decision").innerText()).toBe("已拦截提交");
+    await page.goto(studio.url);
+    await page.getByTestId("template-select").waitFor();
     expect(errors).toEqual([]);
   } finally {
     if (evidence && browser?.contexts()[0]?.pages()[0]) await screenshot(browser.contexts()[0]!.pages()[0]!, "last-state").catch(() => {});

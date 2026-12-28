@@ -7,6 +7,8 @@
 **本地优先多模态节点工作流操作系统**  
 *在节点画布中连接本地素材、FFmpeg、数据处理和可选的模型服务。可用命令行或MCP批量运行，并逐个核验产物。*
 
+**[15 秒体验 ComfyUI 预检与 Run-Diff 缓存对比](https://xixihhhh.github.io/nodereel/preflight-demo.html?lang=zh)** · 免安装、免密钥，查看四份真实交付清单
+
 [体验浏览器离线预览](https://xixihhhh.github.io/nodereel/) · [English](./README.md) · [Agent Skill](./skills/nodereel/SKILL.md) · [发布版本](https://github.com/xixihhhh/nodereel/releases)
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)

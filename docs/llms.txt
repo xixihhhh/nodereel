@@ -4,6 +4,7 @@
 
 ## Links
 - Browser preview PWA: https://xixihhhh.github.io/nodereel/
+- Offline interactive ComfyUI preflight, four ZIP inventories and a local Run-Diff replay: https://xixihhhh.github.io/nodereel/preflight-demo.html
 - GitHub Repository: https://github.com/xixihhhh/nodereel
 - Releases & Tarballs: https://github.com/xixihhhh/nodereel/releases
 - Official CLI Tarball (v0.4.0): https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz

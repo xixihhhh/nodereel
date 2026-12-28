@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10161b" />
+    <meta name="color-scheme" content="dark" />
+    <title>ComfyUI preflight and Run-Diff demo | NodeReel</title>
+    <meta name="description" content="Inspect four real ZIP inventories, remove a model and replay cache changes. 核对四套交付清单，模拟 ComfyUI 缺失依赖，对比裁切后的缓存命中。" />
+    <link rel="canonical" href="https://xixihhhh.github.io/nodereel/preflight-demo.html" />
+    <meta property="og:site_name" content="NodeReel" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="ComfyUI preflight and Run-Diff demo | NodeReel" />
+    <meta property="og:description" content="Inspect four real ZIP inventories, remove a model and replay cache changes. 核对四套交付清单，模拟 ComfyUI 缺失依赖，对比裁切后的缓存命中。" />
+    <meta property="og:url" content="https://xixihhhh.github.io/nodereel/preflight-demo.html" />
+    <meta property="og:image" content="https://xixihhhh.github.io/nodereel/assets/social-preview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='0' y='0' width='32' height='32' rx='7' fill='%232b766a'/%3E%3Cpath d='M7 9h18v12H7zM12 25h8' stroke='white' fill='none' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./src/styles/preflight-demo.css" />
+  </head>
+  <body>
+    <header>
+      <strong class="brand"><span aria-hidden="true">NR</span>NodeReel</strong>
+      <nav>
+        <a id="studio" href="./" data-zh="打开工作台">Open Studio</a>
+        <button id="language" type="button" aria-label="Switch language / 切换语言">中文</button>
+      </nav>
+    </header>
+    <main>
+      <h1 data-zh="ComfyUI 预检与 Run-Diff">ComfyUI preflight and Run-Diff</h1>
+      <p data-zh="花 15 秒移除一个模型，再拖动裁切起点。无需安装 Node、FFmpeg 或 ComfyUI，也不需要密钥。">Remove a model and move a trim point in 15 seconds. No Node, FFmpeg, ComfyUI or API key required.</p>
+      <noscript>
+        <p>Enable JavaScript to test a missing model or replay nine local runs. Changing the trim start from 0.20 to 0.12 seconds cut cache hits from 12 to 2.</p>
+        <p lang="zh-CN">启用 JavaScript 后可模拟模型缺失并回放九次本地运行。将起点从 0.20 秒改为 0.12 秒，缓存命中从 12 个降到 2 个。</p>
+      </noscript>
+      <div class="workspace">
+        <section aria-labelledby="check-title">
+          <h2 id="check-title" data-zh="提交前检查">Check before queueing</h2>
+          <p data-zh="从模拟的 ComfyUI 环境中移除依赖，页面会立即重新预检。">Remove a dependency from a sample ComfyUI inventory to rerun the check.</p>
+          <div class="dependencies">
+            <div>
+              <div><small data-zh="放大模型">Upscale model</small><code id="model"></code></div>
+              <button id="remove-model" type="button"></button>
+            </div>
+            <div>
+              <div><small data-zh="自定义节点">Custom node</small><code id="custom"></code></div>
+              <button id="remove-node" type="button"></button>
+            </div>
+          </div>
+          <div id="result" role="status">
+            <strong id="decision"></strong>
+            <span id="queued" data-zh="已提交 0 个任务">0 jobs queued</span>
+            <p id="reason"></p>
+          </div>
+          <details>
+            <summary data-zh="查看预检 JSON">Inspect preflight JSON</summary>
+            <pre id="report"></pre>
+          </details>
+        </section>
+        <section aria-labelledby="templates-title">
+          <h2 id="templates-title" data-zh="四套免密钥交付模板">Four key-free deliveries</h2>
+          <div class="tabs" id="templates" role="group" aria-labelledby="templates-title">
+            <button type="button" data-zh="本地交付">Local</button>
+            <button type="button" data-zh="播客章节">Podcast</button>
+            <button type="button" data-zh="多画幅">Social</button>
+            <button type="button">ComfyUI</button>
+          </div>
+          <div aria-live="polite">
+            <div class="archive">
+              <h3 id="zip"></h3>
+              <span id="size"></span>
+            </div>
+            <ul id="files"></ul>
+            <p id="description"></p>
+          </div>
+          <details id="receipt">
+            <summary data-zh="查看本机 ZIP 和文件的 SHA-256">Inspect ZIP and file SHA-256 digests</summary>
+            <dl id="digests"></dl>
+          </details>
+        </section>
+      </div>
+      <section class="diff" aria-labelledby="diff-title">
+        <div class="row">
+          <h2 id="diff-title" data-zh="Run-Diff · 播客章节精剪">Run-Diff · Podcast chapter cut</h2>
+          <div class="buttons">
+            <button type="button" id="change" data-zh="改为 0.12 秒">Try 0.12 s</button>
+            <button type="button" id="reset" data-zh="还原 0.20 秒">Reset to 0.20 s</button>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="trim">
+            <label for="trim" data-zh="裁切起点">Trim start</label>
+            <input type="range" id="trim" min="0.12" max="0.20" step="0.01" value="0.20" />
+            <output id="time" for="trim"></output>
+          </div>
+          <div class="metrics" role="status">
+            <span><i aria-hidden="true">✓</i> <span data-zh="缓存命中">Cache hits</span> <b id="hits"></b></span>
+            <span><i aria-hidden="true">↻</i> <span data-zh="重算">Recomputed</span> <b id="misses"></b></span>
+          </div>
+        </div>
+        <div class="graph">
+          <svg id="dag" role="img" aria-labelledby="diff-title" aria-describedby="explain"></svg>
+        </div>
+        <p id="explain"></p>
+        <details>
+          <summary data-zh="实测数据来自哪里？">How was this measured?</summary>
+          <p data-zh="四份 ZIP 清单来自 NodeReel 在本机运行的真实样片。裁切滑块逐档回放九份运行记录，每次与 0.20 秒的热缓存基线对比。网页没有运行 FFmpeg。上方预检单独使用带放大模型和自定义节点的样例，直接调用 NodeReel 的检查器，不连接服务器。">The four ZIP lists come from local NodeReel exports of a test clip. The slider replays nine recorded runs against a warm 0.20 s baseline. The page never runs FFmpeg. Preflight uses NodeReel’s checker with a separate example graph and a simulated inventory, without contacting a server.</p>
+          <a href="https://github.com/xixihhhh/nodereel/blob/main/scripts/record-preflight-demo.mjs" data-zh="查看交付和缓存复测脚本">See the local recording script</a>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <p data-zh="需要导出自己的文件？用本地工作台或命令行运行模板。">To produce your own files, run a template in local Studio or the CLI.</p>
+      <a href="https://github.com/xixihhhh/nodereel#readme" data-zh="阅读使用指南">Read the guide</a>
+    </footer>
+    <script type="module" src="./src/preflight-demo.ts"></script>
+  </body>
+</html>

@@ -97,6 +97,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="nr-brand-ver mono">v{health.version}</span>
         </div>
 
+        <a className="nr-preflight-link" href={`./preflight-demo.html?lang=${locale}`} target="_blank" rel="noopener"
+          aria-label={locale === "zh" ? "预检演示与缓存对比，在新标签页打开" : "Preflight demo and Run-Diff in a new tab"}>
+          {locale === "zh" ? "预检演示" : <>Preflight<span> demo</span></>}
+        </a>
+
         <div className="nr-divider nr-desktop-only" />
 
         <div className="nr-mode-wrap nr-desktop-only" ref={popoverRef}>

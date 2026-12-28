@@ -42,7 +42,7 @@ describe("PWA scope", () => {
     const remove = vi.fn(async () => true);
     const worker = readFileSync("docs/sw.js", "utf8");
     const current = worker.match(/const CACHE_NAME = '([^']+)'/)![1]!;
-    expect(current).toMatch(/^nodereel-pwa-v0\.4\.0-[0-9a-f]{10}$/);
+    expect(current).toMatch(/^nodereel-pwa-v0\.4\.0-sw2-[0-9a-f]{10}$/);
     const open = vi.fn(async () => ({ match: async (key: string) => new Response(key) }));
     const fetch = vi.fn(async () => { throw new Error("offline"); });
     runInNewContext(worker, {
@@ -70,7 +70,7 @@ describe("PWA scope", () => {
     expect(open).not.toHaveBeenCalled();
     for (const [route, expected] of [["index.html", "./index.html"], ["preflight-demo.html?lang=zh", "./preflight-demo.html"],
       ["?lang=en", "./index.html"]] as const) {
-      listeners.fetch!({ request: { url: scope + route, method: "GET", mode: "navigate" }, respondWith });
+      listeners.fetch!({ request: { url: scope + route, method: "GET", mode: "navigate" }, respondWith, waitUntil: vi.fn() });
       const cached = await respondWith.mock.calls.at(-1)![0] as Response;
       expect(await cached.text()).toBe(expected);
     }

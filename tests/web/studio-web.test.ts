@@ -187,9 +187,11 @@ describe("Bilingual i18n, WebView Guard & Built PWA Integrity", () => {
     expect(manifest.name).toContain("NodeReel");
     expect(manifest.file_handlers.length).toBeGreaterThan(0);
     expect(JSON.stringify(manifest.file_handlers)).toContain(".nodereel.json");
+    expect(JSON.stringify(manifest.file_handlers)).toContain(".nodereel.zip");
 
     const swText = readFileSync(join(DOCS_DIR, "sw.js"), "utf8");
-    expect(swText).toContain("nodereel-pwa-v0.4.0");
+    expect(swText).toContain("nodereel-pwa-v0.5.0-sw4-");
+    expect(swText).toContain("cache: 'reload'");
     expect(swText).toContain("./app/index.js");
     expect(swText).toContain("./app/index.css");
     expect(swText).toContain("status: 503");

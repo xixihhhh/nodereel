@@ -4,6 +4,15 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-30
+
+### Added
+- **Batch Parameter Sweep Matrix Runner (`src/engine/sweep.ts`)**: Expand multi-dimensional Cartesian parameter grids across DAG node parameters or template variables with parallel/serial scheduling and cross-variant SHA-256 CAS deduplication (shared upstream nodes execute strictly once). Exposed via `nodereel sweep`, `POST /api/sweep`, MCP `run_parameter_sweep`, and the Web Studio Batch Sweep panel.
+- **Run & Sweep Profiler Flamegraph (`src/engine/profiler.ts`)**: High-resolution per-node start/end offsets, concurrency lane packing, DAG critical-path DP analysis, standalone SVG flamegraph export (`nodereel profile --svg`), `GET /api/runs/:id/profile`, and interactive zoom/hover/CAS-highlight Flamegraph panels in Web Studio.
+- **Portable `.nodereel.zip` Workflow Packs (`src/engine/pack-export.ts`)**: Deterministic self-contained PKZIP bundles containing `workflow.nodereel.json`, optional `sweep.json`, small sample assets, `manifest.json`, and `SHA256SUMS.txt`. Hardened verifier rejects path traversal, POSIX symlinks, duplicate entries, CRC-32 corruption, and SHA-256 tampering. Exposed via `nodereel pack export/verify`, `POST /api/pack/export|verify`, MCP `export_workflow_pack`, and one-click Studio export/import.
+- **12-Tool Stdio MCP Server**: Added `run_parameter_sweep` and `export_workflow_pack` alongside all 10 existing tools.
+- Refreshed offline PWA Service Worker cache key (`nodereel-pwa-v0.5.0-sw4-*`) while preserving `cache: 'reload'` and `.nodereel.zip` file-handler support.
+
 ## [0.4.0] - 2026-12-27
 
 - Add podcast chapter, social aspect pack and ComfyUI workflow bridge to the existing local delivery template. All four create files without model credentials.

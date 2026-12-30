@@ -184,6 +184,11 @@ export async function executeWorkflow(
   const maxConcurrency = Math.max(1, options.maxConcurrency ?? 4);
   const runId = options.runId ?? makeId("run");
   const startedMs = Date.now();
+  const runPerfStart = typeof performance !== "undefined" ? performance.now() : startedMs;
+  const elapsedMs = () => {
+    const raw = typeof performance !== "undefined" ? performance.now() - runPerfStart : Date.now() - startedMs;
+    return Math.max(0, Math.round(raw * 10) / 10);
+  };
   const startedAt = new Date(startedMs).toISOString();
 
   const emit = (event: RunEvent) => {
@@ -301,6 +306,7 @@ export async function executeWorkflow(
         if (!anyActiveIncoming) {
           skippedNodes.add(nodeId);
           const ts = new Date().toISOString();
+          const skipOffset = elapsedMs();
           nodeRuns.push({
             id: makeId("nrun"),
             runId,
@@ -314,6 +320,8 @@ export async function executeWorkflow(
             cacheKey: "",
             startedAt: ts,
             finishedAt: ts,
+            startOffsetMs: skipOffset,
+            endOffsetMs: skipOffset,
             durationMs: 0,
             costUsd: 0,
             costSavedUsd: 0,
@@ -430,7 +438,7 @@ export async function executeWorkflow(
         Boolean(options.forceRecompute) || Boolean(invalidateSet && invalidateSet.has(nodeId)) ||
         liveComfy || (!dryRun && node.type === "flow.delay");
 
-      const release = !dryRun && !bypassCache && !inputError ? await acquireKey(cas, cacheKey) : undefined;
+      const release = !bypassCache && !inputError ? await acquireKey(cas, cacheKey) : undefined;
       try {
         if (!bypassCache && !inputError) {
           const cached = await cas.recordHit(cacheKey, async (entry) => {
@@ -451,6 +459,7 @@ export async function executeWorkflow(
             }
             const firstPreview = Object.values(cached.outputs)[0]?.preview;
             const finishedAt = new Date().toISOString();
+            const hitOffset = elapsedMs();
             nodeRuns.push({
               id: makeId("nrun"),
               runId,
@@ -462,6 +471,8 @@ export async function executeWorkflow(
               cacheKey,
               startedAt: nodeStartedAt,
               finishedAt,
+              startOffsetMs: hitOffset,
+              endOffsetMs: hitOffset,
               durationMs: 0,
               costUsd: 0,
               executionMode: "cached",
@@ -492,6 +503,8 @@ export async function executeWorkflow(
         // Cache miss — execute with retry/backoff & timeout
         await cas.recordMiss();
         cacheMisses += 1;
+        const execStartOffset = elapsedMs();
+        const execStartWallMs = Date.now();
 
         const maxRetries = liveComfy ? 0 : Math.max(0, node.retry?.maxRetries ?? 0);
         const retryDelayMs = Math.max(0, node.retry?.retryDelayMs ?? 100);
@@ -630,7 +643,8 @@ export async function executeWorkflow(
             }
 
             const finishedAt = new Date().toISOString();
-            const durationMs = Math.max(1, Date.now() - nodeStartMs);
+            const endOffset = Math.max(execStartOffset + 0.1, elapsedMs());
+            const durationMs = Math.max(1, Date.now() - execStartWallMs);
             nodeRuns.push({
               id: makeId("nrun"),
               runId,
@@ -644,6 +658,8 @@ export async function executeWorkflow(
               cacheKey,
               startedAt: nodeStartedAt,
               finishedAt,
+              startOffsetMs: execStartOffset,
+              endOffsetMs: endOffset,
               durationMs,
               costUsd: nodeCost,
               costSavedUsd: 0,
@@ -695,6 +711,7 @@ export async function executeWorkflow(
         if (lastError) {
           fatalError = `Node "${nodeId}" (${node.type}) failed after ${attempts} attempt(s): ${lastError.message}`;
           const finishedAt = new Date().toISOString();
+          const endOffset = Math.max(execStartOffset + 0.1, elapsedMs());
           nodeRuns.push({
             id: makeId("nrun"),
             runId,
@@ -708,7 +725,9 @@ export async function executeWorkflow(
             cacheKey,
             startedAt: nodeStartedAt,
             finishedAt,
-            durationMs: Date.now() - nodeStartMs,
+            startOffsetMs: execStartOffset,
+            endOffsetMs: endOffset,
+            durationMs: Date.now() - execStartWallMs,
             costUsd: 0,
             costSavedUsd: 0,
             attempts,

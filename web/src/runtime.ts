@@ -13,11 +13,17 @@ import {
   BrowserStudioEngine,
   type BrowserStudioSnapshot,
   type CacheStats,
+  type ExportWorkflowPackResult,
   type NodeDefinitionMetadata,
   type RunEvent,
   type RunRecord,
+  type SweepConfig,
+  type SweepMatrixResult,
   type WorkflowDocument,
+  type WorkflowPackVerifyResult,
+  exportWorkflowPack,
   listNodeMetadata,
+  verifyWorkflowPack,
 } from "../../src/browser-engine.js";
 
 export type StudioRuntimeMode = "local" | "browser";
@@ -50,7 +56,7 @@ export class StudioRuntime {
   public mode: StudioRuntimeMode = "browser";
   public health: RuntimeHealthInfo = {
     mode: "browser",
-    version: "0.4.0",
+    version: "0.5.0",
     ffmpegAvailable: false,
   };
   private browserEngine = new BrowserStudioEngine();
@@ -101,7 +107,7 @@ export class StudioRuntime {
     // Never probe remote hosts or when browser is offline (guarantees 0 console errors & 0 external requests)
     if ((!isLocalHost && !forceLocal) || navigator.onLine === false) {
       this.mode = "browser";
-      this.health = { mode: "browser", version: "0.4.0", ffmpegAvailable: false };
+      this.health = { mode: "browser", version: "0.5.0", ffmpegAvailable: false };
       return this.health;
     }
 
@@ -125,7 +131,7 @@ export class StudioRuntime {
           this.mode = "local";
           this.health = {
             mode: "local",
-            version: data.version ?? "0.4.0",
+            version: data.version ?? "0.5.0",
             ffmpegAvailable: Boolean(data.ffmpegAvailable),
             workspaceDir: data.workspaceDir,
           };
@@ -139,7 +145,7 @@ export class StudioRuntime {
     }
 
     this.mode = "browser";
-    this.health = { mode: "browser", version: "0.4.0", ffmpegAvailable: false };
+    this.health = { mode: "browser", version: "0.5.0", ffmpegAvailable: false };
     return this.health;
   }
 
@@ -373,6 +379,54 @@ export class StudioRuntime {
     });
     this.persistBrowserSnapshot();
     return batch;
+  }
+
+  async runSweep(
+    workflow: WorkflowDocument,
+    config: SweepConfig,
+    options: {
+      onCellDone?: (completed: number, total: number) => void;
+    } = {}
+  ): Promise<SweepMatrixResult> {
+    if (this.mode === "local") {
+      const res = await fetch("./api/sweep", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workflow,
+          axes: config.axes,
+          schedule: config.schedule ?? "parallel",
+          maxConcurrency: config.maxConcurrency ?? 4,
+          dryRun: false,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(err.error || `Local parameter sweep failed (${res.status})`);
+      }
+      const data = (await res.json()) as { sweep: SweepMatrixResult };
+      return data.sweep;
+    }
+
+    const sweep = await this.browserEngine.runSweep(workflow, config, {
+      dryRun: true,
+      simulatedNodeDelayMs: 22,
+      onCellDone: (_cell, completed, total) => options.onCellDone?.(completed, total),
+    });
+    this.persistBrowserSnapshot();
+    return sweep;
+  }
+
+  exportPack(workflow: WorkflowDocument, sweep?: SweepConfig): ExportWorkflowPackResult {
+    return exportWorkflowPack({
+      workflow,
+      sweep,
+      includeDefaultSamples: true,
+    });
+  }
+
+  verifyPack(zipBytes: Uint8Array): WorkflowPackVerifyResult {
+    return verifyWorkflowPack(zipBytes);
   }
 }
 

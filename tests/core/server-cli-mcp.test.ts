@@ -41,7 +41,7 @@ describe("Local Studio HTTP + SSE Server", () => {
       // 1. Health
       const health = await (await fetch(`${srv.url}/api/health`)).json() as Record<string, unknown>;
       expect(health.ok).toBe(true);
-      expect(health.version).toBe("0.4.0");
+      expect(health.version).toBe("0.5.0");
       expect(health.mode).toBe("local");
       expect(Number(health.nodeCount)).toBeGreaterThanOrEqual(46);
       expect(health.templateCount).toBe(9);
@@ -157,7 +157,7 @@ describe("Symlink-Safe CLI Execution", () => {
     symlinkSync(CLI_DIST, symlinkBin);
 
     const ver = await execFileAsync(process.execPath, [symlinkBin, "--version"]);
-    expect(ver.stdout.trim()).toBe("0.4.0");
+    expect(ver.stdout.trim()).toBe("0.5.0");
 
     const help = await execFileAsync(process.execPath, [symlinkBin, "--help"]);
     expect(help.stdout).toContain("nodereel studio");
@@ -242,8 +242,8 @@ describe("Symlink-Safe CLI Execution", () => {
   });
 });
 
-describe("10-Tool Stdio MCP JSON-RPC 2.0 Server", () => {
-  it("handles initialize, tools/list (exact 10 tools), and real calls to all 10 tools over stdio", async () => {
+describe("12-Tool Stdio MCP JSON-RPC 2.0 Server", () => {
+  it("handles initialize, tools/list (exact 12 tools), and real calls to all 12 tools over stdio", async () => {
     const dir = makeTempDir("mcp");
     const wsDir = join(dir, ".nodereel");
     const child = spawn(process.execPath, [CLI_DIST, "mcp", "--workspace", wsDir], {
@@ -289,12 +289,12 @@ describe("10-Tool Stdio MCP JSON-RPC 2.0 Server", () => {
       const init = await rpc("initialize", { protocolVersion: "2024-11-05" });
       expect((init.result as Record<string, unknown>).serverInfo).toEqual({
         name: "nodereel",
-        version: "0.4.0",
+        version: "0.5.0",
       });
 
       const list = await rpc("tools/list");
       const tools = (list.result as { tools: Array<{ name: string }> }).tools;
-      expect(tools).toHaveLength(10);
+      expect(tools).toHaveLength(12);
       expect(tools.map((t) => t.name)).toEqual(NODEREEL_MCP_TOOLS.map((t) => t.name));
 
       const callTool = async (name: string, args: Record<string, unknown> = {}) => {
@@ -333,7 +333,34 @@ describe("10-Tool Stdio MCP JSON-RPC 2.0 Server", () => {
       // 9. export_fcpxml
       const fcpxml = await callTool("export_fcpxml", { templateId: "ai-short-drama", dryRun: true });
       expect(fcpxml).toContain('<fcpxml version="1.10">');
-      // 10. prune_cache
+      // 10. run_parameter_sweep
+      const sweepOut = JSON.parse(
+        await callTool("run_parameter_sweep", {
+          templateId: "local-delivery",
+          axes: [
+            { key: "trim.endSec", values: [0.6, 1.0] },
+            { key: "save.filename", values: ["a.mp4", "b.mp4"] },
+          ],
+          dryRun: true,
+          includeFlamegraphSvg: true,
+        })
+      );
+      expect(sweepOut.status).toBe("completed");
+      expect(sweepOut.totalCombinations).toBe(4);
+      expect(sweepOut.totalCacheHits).toBeGreaterThanOrEqual(8);
+      expect(sweepOut.flamegraphSvg).toContain("<svg");
+      // 11. export_workflow_pack
+      const packOutPath = join(dir, "mcp-exported.nodereel.zip");
+      const packOut = JSON.parse(
+        await callTool("export_workflow_pack", {
+          templateId: "local-delivery",
+          sweep: { axes: [{ key: "trim.endSec", values: [0.6, 1.0] }] },
+          outputPath: packOutPath,
+        })
+      );
+      expect(packOut.valid).toBe(true);
+      expect(packOut.packSha256).toMatch(/^[a-f0-9]{64}$/);
+      // 12. prune_cache
       const pruned = JSON.parse(await callTool("prune_cache", { clearAll: true }));
       expect(pruned.remainingArtifacts).toBe(0);
     } finally {

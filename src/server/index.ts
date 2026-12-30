@@ -42,6 +42,14 @@ import { fileURLToPath } from "node:url";
 import { NODE_CATEGORIES, PORT_COLORS, type RunEvent, type WorkflowDocument } from "../types/graph.js";
 import { validateWorkflow } from "../engine/dag.js";
 import { NodeReelWorkspace } from "../engine/node-runtime.js";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  exportWorkflowPack,
+  verifyWorkflowPack,
+} from "../engine/pack-export.js";
+import { profileRun, renderFlamegraphSvg } from "../engine/profiler.js";
+import { type SweepAxis, type SweepConfig, suggestSweepAxes } from "../engine/sweep.js";
 import { NODE_REGISTRY, listNodeMetadata } from "../nodes/registry.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -264,7 +272,7 @@ export async function createStudioServer(
         sendJson(res, 200, {
           ok: true,
           name: "nodereel",
-          version: "0.4.0",
+          version: "0.5.0",
           mode: "local",
           ffmpegAvailable,
           workspaceDir: workspace.workspaceDir,
@@ -510,6 +518,32 @@ export async function createStudioServer(
         return;
       }
 
+      // GET /api/runs/:id/profile
+      const profileMatch = pathname.match(/^\/api\/runs\/([^/]+)\/profile$/);
+      if (method === "GET" && profileMatch) {
+        const runId = decodeURIComponent(profileMatch[1]!);
+        const run = workspace.sqlite.getRun(runId);
+        if (!run) {
+          sendJson(res, 404, { error: `Run "${runId}" not found` });
+          return;
+        }
+        const profile = profileRun(run);
+        if (reqUrl.searchParams.get("format") === "svg") {
+          const svg = renderFlamegraphSvg(profile, {
+            locale: reqUrl.searchParams.get("lang") === "zh" ? "zh" : "en",
+          });
+          res.writeHead(200, {
+            "Content-Type": "image/svg+xml; charset=utf-8",
+            "Content-Length": Buffer.byteLength(svg),
+            "Cache-Control": "no-store",
+          });
+          res.end(svg);
+          return;
+        }
+        sendJson(res, 200, { profile, svg: renderFlamegraphSvg(profile) });
+        return;
+      }
+
       // GET /api/runs/:id
       const runMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
       if (method === "GET" && runMatch) {
@@ -524,6 +558,106 @@ export async function createStudioServer(
           return;
         }
         sendJson(res, 200, { run });
+        return;
+      }
+
+      // POST /api/sweep
+      if (method === "POST" && pathname === "/api/sweep") {
+        const body = await readJsonBody(req);
+        let workflow = body.workflow as WorkflowDocument | undefined;
+        if (!workflow && typeof body.workflowId === "string") {
+          workflow =
+            workspace.sqlite.getWorkflow(body.workflowId) ??
+            workspace.getTemplate(body.workflowId);
+        }
+        if (!workflow) {
+          sendJson(res, 400, { error: "Provide `workflow` object or valid `workflowId`" });
+          return;
+        }
+        const axes =
+          Array.isArray(body.axes) && body.axes.length > 0
+            ? (body.axes as SweepAxis[])
+            : suggestSweepAxes(workflow);
+        const schedule = body.schedule === "serial" ? "serial" : "parallel";
+        const maxConcurrency =
+          typeof body.maxConcurrency === "number" ? body.maxConcurrency : 4;
+        const dryRun = body.dryRun !== undefined ? Boolean(body.dryRun) : true;
+        const sweep = await workspace.runSweep(
+          workflow,
+          { axes, schedule, maxConcurrency },
+          { dryRun }
+        );
+        sendJson(res, 200, { sweep });
+        return;
+      }
+
+      // POST /api/pack/export
+      if (method === "POST" && pathname === "/api/pack/export") {
+        const body = await readJsonBody(req);
+        let workflow = body.workflow as WorkflowDocument | undefined;
+        if (!workflow && typeof body.workflowId === "string") {
+          workflow =
+            workspace.sqlite.getWorkflow(body.workflowId) ??
+            workspace.getTemplate(body.workflowId);
+        }
+        if (!workflow) {
+          sendJson(res, 400, { error: "Provide `workflow` object or valid `workflowId`" });
+          return;
+        }
+        const sweep =
+          body.sweep && typeof body.sweep === "object"
+            ? (body.sweep as SweepConfig)
+            : undefined;
+        const exported = exportWorkflowPack({
+          workflow,
+          sweep,
+          includeDefaultSamples: body.includeDefaultSamples !== false,
+        });
+        if (reqUrl.searchParams.get("format") === "binary") {
+          res.writeHead(200, {
+            "Content-Type": "application/zip",
+            "Content-Disposition": `attachment; filename="${exported.filename}"`,
+            "Content-Length": exported.zipBytes.length,
+            "X-NodeReel-Pack-Sha256": exported.packSha256,
+            "Cache-Control": "no-store",
+          });
+          res.end(Buffer.from(exported.zipBytes));
+          return;
+        }
+        sendJson(res, 200, {
+          filename: exported.filename,
+          packSha256: exported.packSha256,
+          byteSize: exported.byteSize,
+          entryCount: exported.entryCount,
+          manifest: exported.manifest,
+          base64: bytesToBase64(exported.zipBytes),
+        });
+        return;
+      }
+
+      // POST /api/pack/verify
+      if (method === "POST" && pathname === "/api/pack/verify") {
+        const body = await readJsonBody(req);
+        if (typeof body.base64 !== "string" || !body.base64) {
+          sendJson(res, 400, { error: "Provide base64-encoded .nodereel.zip payload" });
+          return;
+        }
+        const report = verifyWorkflowPack(base64ToBytes(body.base64));
+        sendJson(res, report.valid ? 200 : 422, {
+          valid: report.valid,
+          packSha256: report.packSha256,
+          manifest: report.manifest,
+          workflow: report.workflow,
+          sweep: report.sweep,
+          assets: report.assets.map((a) => ({
+            path: a.path,
+            byteSize: a.byteSize,
+            sha256: a.sha256,
+            mimeType: a.mimeType,
+          })),
+          errors: report.errors,
+          warnings: report.warnings,
+        });
         return;
       }
 
@@ -620,7 +754,7 @@ export async function createStudioServer(
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           `<!doctype html><html><body style="background:#0B0D10;color:#E2E8F0;font-family:ui-monospace,monospace;padding:32px">` +
-            `<h2>NodeReel Local Studio API v0.4.0</h2>` +
+            `<h2>NodeReel Local Studio API v0.5.0</h2>` +
             `<p>API running at <code>/api/health</code>. Build studio web bundle into <code>docs/</code> to serve the canvas UI.</p>` +
             `</body></html>`
         );

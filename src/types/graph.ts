@@ -314,6 +314,10 @@ export interface NodeRunRecord extends ExecutionReceipt {
   cacheKey: string;
   startedAt: string;
   finishedAt?: string;
+  /** High-resolution relative start offset from run start (ms) for flamegraph profiling. */
+  startOffsetMs?: number;
+  /** High-resolution relative end offset from run start (ms) for flamegraph profiling. */
+  endOffsetMs?: number;
   durationMs: number;
   costUsd: number;
   costSavedUsd: number;
@@ -347,6 +351,10 @@ export interface RunRecord {
   fromNodeId?: string;
   startedAt: string;
   finishedAt?: string;
+  /** High-resolution relative start offset from run start (ms) for flamegraph profiling. */
+  startOffsetMs?: number;
+  /** High-resolution relative end offset from run start (ms) for flamegraph profiling. */
+  endOffsetMs?: number;
   durationMs: number;
   totalNodes: number;
   cacheHits: number;

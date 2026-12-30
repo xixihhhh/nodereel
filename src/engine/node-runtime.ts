@@ -29,6 +29,12 @@ import {
   executeWorkflow,
   runBatchMatrix,
 } from "./runner.js";
+import {
+  type RunParameterSweepOptions,
+  type SweepConfig,
+  type SweepMatrixResult,
+  runParameterSweep,
+} from "./sweep.js";
 import { SqliteWorkspaceStore } from "../storage/sqlite-store.js";
 import { BUILTIN_TEMPLATES } from "../templates/builtin.js";
 
@@ -147,6 +153,30 @@ export class NodeReelWorkspace {
     });
     this.sqlite.saveBatchRun(batch);
     return batch;
+  }
+
+  async runSweep(
+    workflow: WorkflowDocument,
+    config: SweepConfig,
+    options: Omit<
+      RunParameterSweepOptions,
+      "cas" | "mode" | "mediaExecutor" | "aiClient" | "artifactWriter"
+    > = {}
+  ): Promise<SweepMatrixResult> {
+    await this.init();
+    return runParameterSweep(workflow, config, {
+      ...options,
+      onRunDone: (run) => {
+        this.sqlite.saveRun(run);
+        options.onRunDone?.(run);
+      },
+      cas: this.cas,
+      mode: "local",
+      mediaExecutor: this.mediaExecutor,
+      aiClient: this.aiClient,
+      comfyClient: new LocalComfyClient(),
+      artifactWriter: this.artifactWriter,
+    });
   }
 
   async getCacheStats(): Promise<CacheStats> {

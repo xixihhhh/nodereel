@@ -19,10 +19,14 @@ import {
   type PortDataType,
   type RunEvent,
   type RunRecord,
+  type SweepAxis,
+  type SweepConfig,
+  type SweepMatrixResult,
   type WorkflowDocument,
   type WorkflowNode,
   autoLayoutWorkflow,
   listNodeMetadata,
+  suggestSweepAxes,
   validateWorkflow,
 } from "../../src/browser-engine.js";
 import { runNotice } from "./utils/run-notice.js";
@@ -80,7 +84,7 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [health, setHealth] = useState<RuntimeHealthInfo>({
     mode: "browser",
-    version: "0.4.0",
+    version: "0.5.0",
     ffmpegAvailable: false,
   });
   const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({
@@ -132,6 +136,16 @@ export const App: React.FC = () => {
   const [batches, setBatches] = useState<BatchMatrixRecord[]>([]);
   const [isRunningBatch, setIsRunningBatch] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ completed: number; total: number } | null>(
+    null
+  );
+
+  const [sweepAxes, setSweepAxes] = useState<SweepAxis[]>(() =>
+    suggestSweepAxes(LOCAL_DELIVERY_TEMPLATE)
+  );
+  const [sweepSchedule, setSweepSchedule] = useState<"parallel" | "serial">("parallel");
+  const [sweeps, setSweeps] = useState<SweepMatrixResult[]>([]);
+  const [isRunningSweep, setIsRunningSweep] = useState(false);
+  const [sweepProgress, setSweepProgress] = useState<{ completed: number; total: number } | null>(
     null
   );
 
@@ -261,6 +275,7 @@ export const App: React.FC = () => {
       const tpl = templates.find((item) => item.id === templateId);
       if (!tpl) return;
       setHistory(createHistoryStack(cloneWorkflow(tpl)));
+      setSweepAxes(suggestSweepAxes(tpl));
       setRightTab("inspect");
       setNodeRuns({});
       setSelectedNodeId(null);
@@ -461,11 +476,79 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   }, [workflow]);
 
+  const handleExportPack = useCallback(
+    (explicitSweep?: SweepConfig) => {
+      try {
+        const sweepCfg =
+          explicitSweep ??
+          (sweepAxes.length > 0
+            ? {
+                axes: sweepAxes,
+                schedule: sweepSchedule,
+                maxConcurrency: sweepSchedule === "serial" ? 1 : 4,
+              }
+            : undefined);
+        const exported = runtime.exportPack(workflow, sweepCfg);
+        const verified = runtime.verifyPack(exported.zipBytes);
+        if (!verified.valid) {
+          showToast(`${t(locale, "toastPackInvalid")}: ${verified.errors.join("; ")}`, "error");
+          return;
+        }
+        const rawCopy = new Uint8Array(exported.zipBytes.length);
+        rawCopy.set(exported.zipBytes);
+        const blob = new Blob([rawCopy.buffer], { type: "application/zip" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = exported.filename;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(
+          `${t(locale, "toastPackExported")} · ${exported.filename} (${exported.packSha256.slice(0, 12)})`,
+          "success"
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : t(locale, "toastPackInvalid"),
+          "error"
+        );
+      }
+    },
+    [workflow, sweepAxes, sweepSchedule, runtime, locale, showToast]
+  );
+
   const handleImportFile = useCallback(
     (file: File) => {
+      if (/\.zip$/i.test(file.name) || file.type === "application/zip") {
+        void file.arrayBuffer().then((buf) => {
+          const verified = runtime.verifyPack(new Uint8Array(buf));
+          if (!verified.valid || !verified.workflow) {
+            showToast(
+              `${t(locale, "toastPackInvalid")}: ${verified.errors.join("; ") || "Invalid archive"}`,
+              "error"
+            );
+            return;
+          }
+          setHistory(createHistoryStack(cloneWorkflow(verified.workflow)));
+          setSweepAxes(
+            verified.sweep?.axes && verified.sweep.axes.length > 0
+              ? structuredClone(verified.sweep.axes)
+              : suggestSweepAxes(verified.workflow)
+          );
+          if (verified.sweep?.schedule) setSweepSchedule(verified.sweep.schedule);
+          setNodeRuns({});
+          setSelectedNodeId(null);
+          setFitTrigger((n) => n + 1);
+          showToast(
+            `${t(locale, "toastPackImported")}: ${verified.workflow.name} (${verified.packSha256.slice(0, 12)})`,
+            "success"
+          );
+        });
+        return;
+      }
       void file.text().then(importWorkflowText);
     },
-    [importWorkflowText]
+    [importWorkflowText, runtime, locale, showToast]
   );
 
   const handleRunWorkflow = useCallback(
@@ -663,6 +746,52 @@ export const App: React.FC = () => {
     [isRunningBatch, runtime, workflow, showToast]
   );
 
+  const handleRunSweep = useCallback(
+    async (config: SweepConfig) => {
+      if (isRunningSweep || isRunning || importing) return;
+      setIsRunningSweep(true);
+      const total = config.axes.reduce((prod, a) => prod * Math.max(1, a.values.length), 1);
+      setSweepProgress({ completed: 0, total });
+      try {
+        const result = await runtime.runSweep(workflow, config, {
+          onCellDone: (completed, totalCount) => setSweepProgress({ completed, total: totalCount }),
+        });
+        setSweeps((prev) => [result, ...prev].slice(0, 12));
+        const [nextRuns, nextStats] = await Promise.all([
+          runtime.getRuns(),
+          runtime.getCacheStats(),
+        ]);
+        setRuns(nextRuns);
+        setCacheStats(nextStats);
+        const latestCell = result.cells[result.cells.length - 1];
+        if (latestCell?.run) {
+          setActiveRunId(latestCell.run.id);
+          const map: Record<string, NodeRunRecord> = {};
+          for (const nr of latestCell.run.nodeRuns) map[nr.nodeId] = nr;
+          setNodeRuns(map);
+        }
+        const hitPct = Math.round(result.overallCacheHitRate * 100);
+        if (result.status === "failed") {
+          showToast(
+            `${t(locale, "runFailed")} · ${result.completedCombinations}/${result.totalCombinations}`,
+            "error"
+          );
+        } else {
+          showToast(
+            `${t(locale, "sweepSummary")} · ${result.completedCombinations}/${result.totalCombinations} · ${hitPct}% CAS`,
+            "success"
+          );
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Sweep failed", "error");
+      } finally {
+        setIsRunningSweep(false);
+        setSweepProgress(null);
+      }
+    },
+    [isRunningSweep, isRunning, importing, runtime, workflow, locale, showToast]
+  );
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -783,8 +912,9 @@ export const App: React.FC = () => {
         onRedo={() => { setNodeRuns({}); setHistory((prev) => redoHistory(prev)); }}
         onOpenCommandPalette={() => setCmdOpen(true)}
         onExportJson={handleExportJson}
+        onExportPack={() => handleExportPack()}
         onImportJson={handleImportFile}
-        isRunning={isRunning || importing}
+        isRunning={isRunning || importing || isRunningSweep}
         runProgressText={runProgressText}
         onRunWorkflow={() => void handleRunWorkflow()}
       />
@@ -852,6 +982,15 @@ export const App: React.FC = () => {
           isRunningBatch={isRunningBatch}
           batchProgress={batchProgress}
           onRunBatch={(csv, variants, resumeId) => void handleRunBatch(csv, variants, resumeId)}
+          sweepAxes={sweepAxes}
+          sweepSchedule={sweepSchedule}
+          onChangeSweepAxes={setSweepAxes}
+          onChangeSweepSchedule={setSweepSchedule}
+          sweeps={sweeps}
+          isRunningSweep={isRunningSweep}
+          sweepProgress={sweepProgress}
+          onRunSweep={(cfg) => void handleRunSweep(cfg)}
+          onExportPack={(cfg) => handleExportPack(cfg)}
         />
 
         {toast && (
@@ -915,6 +1054,11 @@ export const App: React.FC = () => {
         onAutoLayout={handleAutoLayout}
         onFitView={() => setFitTrigger((n) => n + 1)}
         onClearCache={() => void handleClearCache()}
+        onExportPack={() => handleExportPack()}
+        onOpenSweep={() => {
+          setRightTab("batch");
+          if (window.innerWidth < 900) setMobileTab("runs");
+        }}
       />
     </div>
   );

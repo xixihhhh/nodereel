@@ -1563,3 +1563,353 @@ button.nr-demo-step:hover { border-color: #c08333; }
   .nr-diff-choose .nr-btn { position: absolute; top: 14px; right: 48px; }
   .nr-diff-choose .nr-select { font-size: 12px; padding-inline: 4px; }
 }
+
+/* Segmented Mode Switch (Parameter Sweep vs CSV Matrix) */
+.nr-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.nr-seg-btn {
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nr-seg-btn.active {
+  background: var(--bg-inset);
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+
+/* Parameter Sweep Panel */
+.nr-sweep-axes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nr-sweep-axis-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.nr-sweep-axis-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nr-sweep-axis-top .nr-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nr-sweep-controls-row,
+.nr-sweep-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nr-sweep-controls-row .nr-select {
+  flex: 1;
+  min-width: 110px;
+  max-width: none;
+}
+
+.nr-sweep-reuse-list,
+.nr-sweep-cells-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nr-sweep-reuse-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nr-sweep-reuse-row:hover {
+  border-color: var(--border-strong);
+}
+
+.nr-sweep-reuse-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nr-sweep-reuse-name small {
+  color: var(--ink-muted);
+}
+
+.nr-sweep-cell-btn {
+  width: 100%;
+  text-align: left;
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: border-color 110ms ease;
+}
+
+.nr-sweep-cell-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.nr-sweep-cell-btn.active {
+  border-color: var(--signal-vermilion);
+}
+
+.nr-sweep-cell-label {
+  font-weight: 600;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.nr-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: #9cc7ff;
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Execution Flamegraph Panel */
+.nr-fg-card {
+  gap: 8px;
+}
+
+.nr-fg-crit-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  min-width: 0;
+}
+
+.nr-fg-crit-label {
+  color: #fdba74;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.nr-fg-crit-chain {
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.nr-fg-crit-ms {
+  color: var(--ink-primary);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.nr-fg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nr-fg-zoom-group,
+.nr-fg-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.nr-fg-zoom-group .nr-btn-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.nr-fg-zoom-val {
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  min-width: 30px;
+  text-align: center;
+}
+
+.nr-fg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.nr-fg-chip.active-cas {
+  border-color: var(--signal-emerald-border);
+  color: #a7f3d0;
+  background: var(--signal-emerald-dim);
+}
+
+.nr-fg-chip.active-crit {
+  border-color: var(--signal-vermilion-border);
+  color: #fdba74;
+  background: var(--signal-vermilion-dim);
+}
+
+.nr-fg-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: #0b0d10;
+  padding: 6px 8px 8px;
+}
+
+.nr-fg-canvas {
+  position: relative;
+}
+
+.nr-fg-axis {
+  position: relative;
+  height: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+
+.nr-fg-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 9.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.nr-fg-tick:first-child {
+  transform: none;
+}
+
+.nr-fg-tick:last-child {
+  transform: translateX(-100%);
+}
+
+.nr-fg-lanes {
+  position: relative;
+  width: 100%;
+}
+
+.nr-fg-gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #1a202c;
+  pointer-events: none;
+}
+
+.nr-fg-bar {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  transition: filter 90ms ease, transform 90ms ease;
+}
+
+.nr-fg-bar:hover,
+.nr-fg-bar.active {
+  filter: brightness(1.18);
+  z-index: 3;
+}
+
+.nr-fg-bar-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nr-fg-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+}
+
+.nr-fg-detail-top,
+.nr-fg-detail-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nr-fg-detail-name {
+  color: var(--ink-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.nr-fg-dialog .nr-fg-scroll {
+  max-height: 55dvh;
+  overflow: auto;
+}

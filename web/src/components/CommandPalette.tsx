@@ -19,6 +19,8 @@ export interface CommandPaletteProps {
   onAutoLayout: () => void;
   onFitView: () => void;
   onClearCache: () => void;
+  onExportPack?: () => void;
+  onOpenSweep?: () => void;
 }
 
 interface PaletteItem {
@@ -42,6 +44,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onAutoLayout,
   onFitView,
   onClearCache,
+  onExportPack,
+  onOpenSweep,
 }) => {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -89,6 +93,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         accent: "#10B981",
         run: onClearCache,
       },
+      ...(onOpenSweep
+        ? [
+            {
+              id: "act:sweep",
+              group: "action" as const,
+              label: t(locale, "sweepTitle"),
+              sub: "2×2 Grid + Flamegraph",
+              accent: "#FF4D2E",
+              run: onOpenSweep,
+            },
+          ]
+        : []),
+      ...(onExportPack
+        ? [
+            {
+              id: "act:pack",
+              group: "action" as const,
+              label: `${t(locale, "exportPack")} (.nodereel.zip)`,
+              sub: "SHA-256 Portable Pack",
+              accent: "#10B981",
+              run: onExportPack,
+            },
+          ]
+        : []),
     ];
 
     const tplItems: PaletteItem[] = templates.map((tpl) => ({
@@ -127,6 +155,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onAutoLayout,
     onFitView,
     onClearCache,
+    onExportPack,
+    onOpenSweep,
     onSelectTemplate,
     onAddNode,
   ]);

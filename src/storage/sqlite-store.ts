@@ -468,7 +468,15 @@ export class SqliteWorkspaceStore {
         run.costUsd,
         run.costSavedUsd,
         run.error ?? null,
-        JSON.stringify({ totalNodes: run.totalNodes, verified: run.verified }),
+        JSON.stringify({
+          totalNodes: run.totalNodes,
+          verified: run.verified,
+          nodeTimings: Object.fromEntries(
+            run.nodeRuns
+              .filter((nr) => nr.startOffsetMs !== undefined && nr.endOffsetMs !== undefined)
+              .map((nr) => [nr.nodeId, [nr.startOffsetMs, nr.endOffsetMs]])
+          ),
+        }),
       ]
     );
 
@@ -545,28 +553,38 @@ export class SqliteWorkspaceStore {
   }
 
   private hydrateRun(row: Record<string, unknown>, nodeRows: Array<Record<string, unknown>>): RunRecord {
-    const nodeRuns: NodeRunRecord[] = nodeRows.map((nr) => ({
-      id: String(nr.id),
-      runId: String(nr.run_id),
-      nodeId: String(nr.node_id),
-      remoteJobId: nr.remote_job_id ? String(nr.remote_job_id) : undefined,
-      nodeType: String(nr.node_type),
-      nodeLabel: String(nr.node_label ?? ""),
-      status: String(nr.status) as NodeRunRecord["status"],
-      executionMode: (nr.cache_hit ? "cached" : nr.execution_mode) as NodeRunRecord["executionMode"],
-      verified: Number(nr.verified) === 1,
-      cacheHit: Number(nr.cache_hit) === 1,
-      cacheKey: String(nr.cache_key ?? ""),
-      startedAt: String(nr.started_at),
-      finishedAt: nr.finished_at ? String(nr.finished_at) : undefined,
-      durationMs: Number(nr.duration_ms ?? 0),
-      costUsd: nr.verified ? Number(nr.cost_usd ?? 0) : 0,
-      costSavedUsd: nr.verified ? Number(nr.cost_saved_usd ?? 0) : 0,
-      attempts: Number(nr.attempts ?? 0),
-      outputs: nr.output_json ? JSON.parse(String(nr.output_json)) : undefined,
-      preview: nr.preview_json ? JSON.parse(String(nr.preview_json)) : undefined,
-      error: nr.error ? String(nr.error) : undefined,
-    }));
+    const summaryMeta = JSON.parse(String(row.summary_json ?? "{}")) as {
+      verified?: boolean;
+      nodeTimings?: Record<string, [number, number]>;
+    };
+    const nodeTimings = summaryMeta.nodeTimings ?? {};
+    const nodeRuns: NodeRunRecord[] = nodeRows.map((nr) => {
+      const timing = nodeTimings[String(nr.node_id)];
+      return {
+        id: String(nr.id),
+        runId: String(nr.run_id),
+        nodeId: String(nr.node_id),
+        remoteJobId: nr.remote_job_id ? String(nr.remote_job_id) : undefined,
+        nodeType: String(nr.node_type),
+        nodeLabel: String(nr.node_label ?? ""),
+        status: String(nr.status) as NodeRunRecord["status"],
+        executionMode: (nr.cache_hit ? "cached" : nr.execution_mode) as NodeRunRecord["executionMode"],
+        verified: Number(nr.verified) === 1,
+        cacheHit: Number(nr.cache_hit) === 1,
+        cacheKey: String(nr.cache_key ?? ""),
+        startedAt: String(nr.started_at),
+        finishedAt: nr.finished_at ? String(nr.finished_at) : undefined,
+        startOffsetMs: timing ? timing[0] : undefined,
+        endOffsetMs: timing ? timing[1] : undefined,
+        durationMs: Number(nr.duration_ms ?? 0),
+        costUsd: nr.verified ? Number(nr.cost_usd ?? 0) : 0,
+        costSavedUsd: nr.verified ? Number(nr.cost_saved_usd ?? 0) : 0,
+        attempts: Number(nr.attempts ?? 0),
+        outputs: nr.output_json ? JSON.parse(String(nr.output_json)) : undefined,
+        preview: nr.preview_json ? JSON.parse(String(nr.preview_json)) : undefined,
+        error: nr.error ? String(nr.error) : undefined,
+      };
+    });
 
     return {
       id: String(row.id),
@@ -576,7 +594,7 @@ export class SqliteWorkspaceStore {
       status: String(row.status) as RunRecord["status"],
       mode: (String(row.mode || "local") as "local" | "browser"),
       dryRun: Number(row.dry_run) === 1,
-      verified: JSON.parse(String(row.summary_json ?? "{}")).verified === true,
+      verified: summaryMeta.verified === true,
       fromNodeId: row.from_node_id ? String(row.from_node_id) : undefined,
       startedAt: String(row.started_at),
       finishedAt: row.finished_at ? String(row.finished_at) : undefined,

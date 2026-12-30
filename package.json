@@ -1,8 +1,8 @@
 {
   "name": "nodereel",
   "mcpName": "io.github.xixihhhh/nodereel",
-  "version": "0.4.0",
-  "description": "Local-first multimodal node workflow OS — 46 typed nodes, verified FFmpeg exports, SQLite + SHA-256 cache, batch recovery and BYOK, CLI & MCP server.",
+  "version": "0.5.0",
+  "description": "Local-first multimodal node workflow OS — 46 typed nodes, verified FFmpeg exports, SQLite + SHA-256 cache, parameter sweeps, flamegraph profiler, portable .nodereel.zip packs, CLI & 12-tool MCP server.",
   "type": "module",
   "license": "MIT",
   "author": "xixihhhh",

@@ -26,6 +26,52 @@ export {
   estimateOutputsByteSize,
 } from "./engine/cas-memory.js";
 export {
+  type FlamegraphSpan,
+  type FlamegraphSvgOptions,
+  type RunProfile,
+  type SweepProfile,
+  profileRun,
+  profileSweep,
+  renderFlamegraphSvg,
+} from "./engine/profiler.js";
+export {
+  type RunParameterSweepOptions,
+  type SweepAxis,
+  type SweepCellResult,
+  type SweepCombination,
+  type SweepConfig,
+  type SweepMatrixResult,
+  type SweepNodeReuse,
+  applySweepAssignments,
+  expandParameterGrid,
+  parseAxisSpec,
+  runParameterSweep,
+  suggestSweepAxes,
+} from "./engine/sweep.js";
+export {
+  MAX_PACK_ENTRIES,
+  MAX_SINGLE_ASSET_BYTES,
+  MAX_TOTAL_PACK_BYTES,
+  PACK_FORMAT,
+  PACK_GENERATOR,
+  PACK_SCHEMA_VERSION,
+  type ExportWorkflowPackOptions,
+  type ExportWorkflowPackResult,
+  type WorkflowPackAssetInput,
+  type WorkflowPackManifest,
+  type WorkflowPackManifestEntry,
+  type WorkflowPackVerifyResult,
+  base64ToBytes,
+  buildDeterministicZip,
+  bytesToBase64,
+  collectDefaultSampleAssets,
+  crc32,
+  exportWorkflowPack,
+  parseZipArchive,
+  validateZipEntryPath,
+  verifyWorkflowPack,
+} from "./engine/pack-export.js";
+export {
   type BatchMatrixOptions,
   type ExecuteWorkflowOptions,
   WorkflowRunner,
@@ -73,6 +119,19 @@ import {
   executeWorkflow,
   runBatchMatrix,
 } from "./engine/runner.js";
+import {
+  type RunParameterSweepOptions,
+  type SweepConfig,
+  type SweepMatrixResult,
+  runParameterSweep,
+} from "./engine/sweep.js";
+import {
+  type ExportWorkflowPackOptions,
+  type ExportWorkflowPackResult,
+  type WorkflowPackVerifyResult,
+  exportWorkflowPack,
+  verifyWorkflowPack,
+} from "./engine/pack-export.js";
 import type {
   BatchMatrixRecord,
   CacheStats,
@@ -97,6 +156,7 @@ export class BrowserStudioEngine {
   public readonly cas = new MemoryCasStore();
   private runs: RunRecord[] = [];
   private batches: BatchMatrixRecord[] = [];
+  private sweeps: SweepMatrixResult[] = [];
   private workflows = new Map<string, WorkflowDocument>();
 
   async runWorkflow(
@@ -134,6 +194,37 @@ export class BrowserStudioEngine {
       this.batches = [batch, ...this.batches].slice(0, 20);
     }
     return batch;
+  }
+
+  async runSweep(
+    workflow: WorkflowDocument,
+    config: SweepConfig,
+    options: Omit<RunParameterSweepOptions, "cas" | "mode"> = {}
+  ): Promise<SweepMatrixResult> {
+    const sweep = await runParameterSweep(workflow, config, {
+      ...options,
+      cas: this.cas,
+      mode: "browser",
+      dryRun: options.dryRun ?? true,
+      onRunDone: (run) => {
+        this.runs = [run, ...this.runs].slice(0, 50);
+        options.onRunDone?.(run);
+      },
+    });
+    this.sweeps = [sweep, ...this.sweeps].slice(0, 20);
+    return sweep;
+  }
+
+  getSweeps(): SweepMatrixResult[] {
+    return this.sweeps.map((s) => structuredClone(s));
+  }
+
+  exportPack(options: ExportWorkflowPackOptions): ExportWorkflowPackResult {
+    return exportWorkflowPack(options);
+  }
+
+  verifyPack(zipBytes: Uint8Array): WorkflowPackVerifyResult {
+    return verifyWorkflowPack(zipBytes);
   }
 
   getRuns(): RunRecord[] {

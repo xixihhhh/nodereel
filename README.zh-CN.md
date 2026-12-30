@@ -13,7 +13,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![安全审计](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.4.0](https://img.shields.io/badge/release-v0.4.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.4.0)
+[![Release v0.5.0](https://img.shields.io/badge/release-v0.5.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.5.0)
 [![MIT 协议](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -48,7 +48,17 @@ nodereel run comfyui-workflow-bridge --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --comfy-mode preflight --comfy-endpoint http://127.0.0.1:8188 --json
 nodereel pack validate examples/sample-node-pack --json
+nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --svg sweep.svg --json
+nodereel profile local-delivery --svg flamegraph.svg --json
+nodereel pack export local-delivery --out local-delivery.nodereel.zip --json
+nodereel pack verify local-delivery.nodereel.zip --json
 ```
+
+### 批产参数矩阵扫描、执行火焰图与可分享 `.nodereel.zip` 工作流包
+
+- **参数扫描矩阵（`nodereel sweep` / 工作台「批量矩阵 → 参数扫描」/ MCP `run_parameter_sweep`）**：对任意 DAG 节点参数或模板变量定义多维笛卡尔积网格，支持并行或串行调度，并在所有变体间共享同一套 SQLite + SHA-256 CAS 缓存——公共上游节点严格只执行 1 次、其余变体 100% 命中复用，并输出每组缓存命中率、耗时与产物哈希。
+- **执行火焰图分析（`nodereel profile --svg` / 工作台运行与扫描面板）**：记录逐节点起止偏移、并行泳道、CAS 命中状态与 DAG **关键路径（Critical Path）**，支持浏览器交互缩放、悬停查看与独立 SVG 导出。
+- **自包含 `.nodereel.zip` 工作流包（`nodereel pack export|verify` / 工作台一键导出 / MCP `export_workflow_pack`）**：将工作流图定义、可选参数扫描配置、小体积样例素材、`manifest.json` 与 `SHA256SUMS.txt` 打包为确定性 PKZIP。导入校验严格拦截路径穿越（`../`、绝对路径、反斜杠）、符号链接、重复条目、CRC-32 损坏与 SHA-256 篡改。
 
 ### 核对 ComfyUI 工作流
 
@@ -97,8 +107,8 @@ flowchart LR
   end
 
   subgraph Interfaces["自动化与 Agent 接入"]
-    CLI["CLI 命令行 (nodereel run / batch / cache)"]
-    MCP["10 工具 Stdio MCP 服务 (nodereel mcp)"]
+    CLI["CLI 命令行 (nodereel run / sweep / profile / pack / cache)"]
+    MCP["12 工具 Stdio MCP 服务 (nodereel mcp)"]
   end
 
   Canvas --> Modes
@@ -129,22 +139,27 @@ brew install xixihhhh/tap/nodereel
 nodereel studio --port 4180
 ```
 
-### 免全局安装直接运行 v0.4.0 官方 Release 包（Node.js >= 20）
+### 免全局安装直接运行 v0.5.0 官方 Release 包（Node.js >= 20）
 
 ```bash
 # 启动本地工作台
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel studio --port 4180
 
 # 校验并运行内置模板或自定义 .nodereel.json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
 
 # 再次运行查看预览缓存命中
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel cache stats
+
+# 执行 2×2 参数扫描、导出火焰图 SVG 与打包/校验 .nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack verify local-delivery.nodereel.zip
 
 # 执行 CSV 批量矩阵裂变
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### 导出真实MP4和ZIP
@@ -182,7 +197,7 @@ nodereel run examples/local-delivery.nodereel.json --json
 
 ---
 
-## 10 工具 Stdio MCP 服务（`nodereel mcp`）
+## 12 工具 Stdio MCP 服务（`nodereel mcp`）
 
 在 **Claude Code**、**Codex**、**Cursor** 或 **OpenClaw** 中配置即可让 AI Agent 直接编排与执行多模态节点工作流：
 
@@ -194,7 +209,7 @@ nodereel run examples/local-delivery.nodereel.json --json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz",
         "nodereel",
         "mcp"
       ]
@@ -203,7 +218,7 @@ nodereel run examples/local-delivery.nodereel.json --json
 }
 ```
 
-内置 10 个工具：`list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`。
+内置 12 个工具：`list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `run_parameter_sweep` · `export_workflow_pack` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`。
 
 ---
 

@@ -39,3 +39,12 @@ it("links the standalone demo from both guides and precaches it separately", () 
   expect(html).toContain("serviceWorker");
   expect(html).not.toMatch(/<script[^>]+src=|<link rel="stylesheet"|["']\.\/src\//);
 });
+
+it("keeps strictly self-referencing canonical URLs across every published HTML page", () => {
+  const indexCanonical = read("docs/index.html").match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+  expect(indexCanonical).toBe(homepage);
+  const demoCanonical = read("docs/" + demo).match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+  expect(demoCanonical).toBe(homepage + demo);
+  const notFoundHtml = read("docs/404.html");
+  expect(notFoundHtml).not.toMatch(/<link rel="canonical"/);
+});

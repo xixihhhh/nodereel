@@ -1,7 +1,7 @@
 {
   "name": "NodeReel — Local-First Multimodal Node Workflow OS",
   "short_name": "NodeReel",
-  "description": "Preview 42 typed nodes in your browser. Use local NodeReel Studio for verified FFmpeg files, ZIP exports and optional BYOK.",
+  "description": "Preview 46 typed nodes, parameter sweeps, execution flamegraphs and .nodereel.zip packs in your browser. Use local NodeReel Studio for verified FFmpeg files, ZIP exports and optional BYOK.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -14,7 +14,8 @@
       "action": "./",
       "accept": {
         "application/json": [".nodereel.json", ".json"],
-        "application/vnd.nodereel+json": [".nodereel.json"]
+        "application/vnd.nodereel+json": [".nodereel.json"],
+        "application/zip": [".nodereel.zip"]
       }
     }
   ],

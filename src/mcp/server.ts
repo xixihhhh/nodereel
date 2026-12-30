@@ -1,6 +1,6 @@
 /**
  * Zero-dependency Stdio JSON-RPC 2.0 MCP Server (`nodereel mcp`).
- * Exposes 10 composable workflow tools for AI coding & video agents (Claude Code, Codex, Cursor, OpenClaw):
+ * Exposes 12 composable workflow tools for AI coding & video agents (Claude Code, Codex, Cursor, OpenClaw):
  *   1. list_nodes
  *   2. list_templates
  *   3. validate_workflow
@@ -11,19 +11,29 @@
  *   8. prune_cache
  *   9. export_shot_manifest
  *  10. export_fcpxml
+ *  11. run_parameter_sweep
+ *  12. export_workflow_pack
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import type { BatchVariant, NodeCategoryId, WorkflowDocument } from "../types/graph.js";
 import { validateWorkflow } from "../engine/dag.js";
 import { NodeReelWorkspace } from "../engine/node-runtime.js";
+import {
+  MAX_SINGLE_ASSET_BYTES,
+  type WorkflowPackAssetInput,
+  exportWorkflowPack,
+  verifyWorkflowPack,
+} from "../engine/pack-export.js";
+import { renderFlamegraphSvg } from "../engine/profiler.js";
+import { type SweepAxis, type SweepConfig, suggestSweepAxes } from "../engine/sweep.js";
 import { type UnifiedShotManifestV1, buildFcpxmlV110 } from "../nodes/ecosystem-nodes.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const MCP_SERVER_NAME = "nodereel";
-export const MCP_SERVER_VERSION = "0.4.0";
+export const MCP_SERVER_VERSION = "0.5.0";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -178,6 +188,66 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
         projectTitle: { type: "string", description: "Sequence/Project name in FCPXML." },
         outputPath: { type: "string", description: "Optional disk path to write .fcpxml file." },
         dryRun: { type: "boolean", description: "Dry-run mode (default true)." },
+      },
+    },
+  },
+  {
+    name: "run_parameter_sweep",
+    description:
+      "Expand a multi-dimensional parameter grid (Cartesian product across node params or prompt vars), schedule parallel or serial DAG executions sharing SHA-256 CAS cache so common upstream nodes run once, and return structured matrix metrics + critical-path flamegraph profile.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument object." },
+        workflowPath: { type: "string", description: "Path to .nodereel.json workflow file." },
+        templateId: { type: "string", description: "Built-in template ID (default: local-delivery)." },
+        axes: {
+          type: "array",
+          description: "Array of { key, nodeId?, label?, values } sweep axes. Defaults to template-appropriate 2x2 axes.",
+          items: {
+            type: "object",
+            properties: {
+              key: { type: "string" },
+              nodeId: { type: "string" },
+              label: { type: "string" },
+              values: { type: "array" },
+            },
+            required: ["key", "values"],
+          },
+        },
+        schedule: { type: "string", enum: ["parallel", "serial"], description: "Scheduling strategy (default: parallel)." },
+        maxConcurrency: { type: "number", description: "Max parallel combinations when schedule=parallel (default 4)." },
+        dryRun: { type: "boolean", description: "Dry-run fixture mode (default true)." },
+        includeFlamegraphSvg: { type: "boolean", description: "Include standalone SVG flamegraph markup in result (default false)." },
+      },
+    },
+  },
+  {
+    name: "export_workflow_pack",
+    description:
+      "Package a workflow DAG, optional parameter sweep config, small sample assets, and SHA-256 checksums into a deterministic, path-traversal-safe .nodereel.zip pack and verify it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument object." },
+        workflowPath: { type: "string", description: "Path to .nodereel.json file." },
+        templateId: { type: "string", description: "Built-in template ID (default: local-delivery)." },
+        sweep: { type: "object", description: "Optional SweepConfig { axes, schedule?, maxConcurrency? }." },
+        assets: {
+          type: "array",
+          description: "Optional small sample assets [{ path, content?, filePath?, mimeType? }].",
+          items: {
+            type: "object",
+            properties: {
+              path: { type: "string" },
+              content: { type: "string" },
+              filePath: { type: "string" },
+              mimeType: { type: "string" },
+            },
+          },
+        },
+        includeDefaultSamples: { type: "boolean", description: "Auto-embed workflow sample CSV/SRT/README (default true)." },
+        outputPath: { type: "string", description: "Optional disk path to write the .nodereel.zip archive." },
       },
     },
   },
@@ -407,6 +477,118 @@ export async function executeMcpTool(
         writeFileSync(resolve(args.outputPath), xml, "utf8");
       }
       return toolResult(xml);
+    }
+
+    case "run_parameter_sweep": {
+      const wf = resolveWorkflowArg(workspace, args, "local-delivery");
+      const axes =
+        Array.isArray(args.axes) && args.axes.length > 0
+          ? (args.axes as SweepAxis[])
+          : suggestSweepAxes(wf);
+      const schedule = args.schedule === "serial" ? "serial" : "parallel";
+      const maxConcurrency = typeof args.maxConcurrency === "number" ? args.maxConcurrency : 4;
+      const dryRun = args.dryRun !== undefined ? Boolean(args.dryRun) : true;
+      const sweep = await workspace.runSweep(
+        wf,
+        { axes, schedule, maxConcurrency },
+        { dryRun }
+      );
+      const summary = {
+        sweepId: sweep.id,
+        workflowId: sweep.workflowId,
+        workflowName: sweep.workflowName,
+        status: sweep.status,
+        schedule: sweep.schedule,
+        totalCombinations: sweep.totalCombinations,
+        completedCombinations: sweep.completedCombinations,
+        failedCombinations: sweep.failedCombinations,
+        wallDurationMs: sweep.wallDurationMs,
+        totalCacheHits: sweep.totalCacheHits,
+        totalCacheMisses: sweep.totalCacheMisses,
+        overallCacheHitRate: sweep.overallCacheHitRate,
+        costUsd: sweep.costUsd,
+        costSavedUsd: sweep.costSavedUsd,
+        nodeReuseSummary: sweep.nodeReuseSummary,
+        criticalPath: sweep.profile.criticalPath,
+        criticalPathDurationMs: sweep.profile.criticalPathDurationMs,
+        cells: sweep.cells.map((c) => ({
+          cellId: c.cellId,
+          label: c.label,
+          params: c.params,
+          runId: c.runId,
+          status: c.status,
+          verified: c.verified,
+          durationMs: c.durationMs,
+          cacheHits: c.cacheHits,
+          cacheMisses: c.cacheMisses,
+          cacheHitRate: c.cacheHitRate,
+          outputHash: c.outputHash,
+          artifactHashes: c.artifactHashes,
+          error: c.error,
+        })),
+        ...(args.includeFlamegraphSvg ? { flamegraphSvg: renderFlamegraphSvg(sweep.profile) } : {}),
+      };
+      return toolResult(summary, sweep.status !== "completed");
+    }
+
+    case "export_workflow_pack": {
+      const wf = resolveWorkflowArg(workspace, args, "local-delivery");
+      const sweep =
+        args.sweep && typeof args.sweep === "object"
+          ? (args.sweep as SweepConfig)
+          : undefined;
+      const rawAssets = Array.isArray(args.assets)
+        ? (args.assets as Array<{ path?: string; content?: string; filePath?: string; mimeType?: string }>)
+        : [];
+      const assets: WorkflowPackAssetInput[] = [];
+      for (const item of rawAssets) {
+        if (typeof item.filePath === "string" && item.filePath.trim()) {
+          const abs = resolve(item.filePath);
+          const st = lstatSync(abs);
+          if (!st.isFile() || st.isSymbolicLink()) {
+            throw new Error(`Asset "${item.filePath}" must be a regular file.`);
+          }
+          if (st.size > MAX_SINGLE_ASSET_BYTES) {
+            throw new Error(`Asset "${item.filePath}" exceeds ${MAX_SINGLE_ASSET_BYTES} bytes.`);
+          }
+          assets.push({
+            path: item.path || `assets/${basename(abs)}`,
+            content: new Uint8Array(readFileSync(abs)),
+            mimeType: item.mimeType,
+          });
+        } else if (typeof item.path === "string" && typeof item.content === "string") {
+          assets.push({
+            path: item.path,
+            content: item.content,
+            mimeType: item.mimeType,
+          });
+        }
+      }
+
+      const exported = exportWorkflowPack({
+        workflow: wf,
+        sweep,
+        assets: assets.length > 0 ? assets : undefined,
+        includeDefaultSamples: args.includeDefaultSamples !== false,
+      });
+      const verified = verifyWorkflowPack(exported.zipBytes);
+      const outPath =
+        typeof args.outputPath === "string" && args.outputPath.trim()
+          ? resolve(args.outputPath)
+          : join(workspace.artifactWriter.outputsDir, exported.filename);
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, exported.zipBytes);
+
+      return toolResult({
+        valid: verified.valid,
+        outputPath: outPath,
+        filename: exported.filename,
+        packSha256: exported.packSha256,
+        byteSize: exported.byteSize,
+        entryCount: exported.entryCount,
+        manifest: exported.manifest,
+        sha256Sums: exported.sha256Sums,
+      }, !verified.valid);
     }
 
     default:

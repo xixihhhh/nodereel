@@ -4,6 +4,7 @@ import {
   Command,
   Download,
   Globe,
+  Package,
   Play,
   Redo2,
   Activity,
@@ -29,6 +30,7 @@ export interface TopBarProps {
   onRedo: () => void;
   onOpenCommandPalette: () => void;
   onExportJson: () => void;
+  onExportPack: () => void;
   onImportJson: (file: File) => void;
   isRunning: boolean;
   runProgressText?: string;
@@ -49,6 +51,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onRedo,
   onOpenCommandPalette,
   onExportJson,
+  onExportPack,
   onImportJson,
   isRunning,
   runProgressText,
@@ -72,7 +75,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="nr-topbar">
       <div className="nr-topbar-group">
-        <div className="nr-brand" title="NodeReel v0.4.0">
+        <div className="nr-brand" title="NodeReel v0.5.0">
           <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
             <rect width="32" height="32" rx="7" fill="#14171D" stroke="#2D3545" strokeWidth="1.2" />
             <path
@@ -217,7 +220,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json,.nodereel.json,application/json"
+          accept=".json,.nodereel.json,.zip,.nodereel.zip,application/json,application/zip"
           style={{ display: "none" }}
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -235,6 +238,18 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Download size={13} />
           <span>{t(locale, "exportJson")}</span>
+        </button>
+
+        <button
+          type="button"
+          className="nr-btn nr-btn-emerald nr-desktop-only"
+          onClick={onExportPack}
+          title={t(locale, "exportPackTooltip")}
+          aria-label={t(locale, "exportPack")}
+          data-testid="export-pack-btn"
+        >
+          <Package size={13} />
+          <span>{t(locale, "exportPack")}</span>
         </button>
 
         <button

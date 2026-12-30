@@ -1,9 +1,9 @@
 ---
 name: nodereel
-description: Local-first multimodal node workflow OS — run, validate, batch-execute, cache, and export typed video/audio/image/AI DAG pipelines via CLI or 10-tool stdio MCP server (`nodereel mcp`), with SQLite + SHA-256 content-addressed caching (CAS), 46 nodes including local FFmpeg, BYOK and offline previews, CSV batch matrix fan-out, unified shot-manifest v1.0, and DaVinci Resolve FCPXML v1.10 export. Use when automating video/audio production graphs, running multimodal batch matrices, avoiding repeated AI generation spend with CAS caching, or exporting timelines to CutBridge/DaVinci Resolve.
+description: Local-first multimodal node workflow OS — run, validate, parameter-sweep, profile flamegraphs, pack portable .nodereel.zip bundles, batch-execute, cache, and export typed video/audio/image/AI DAG pipelines via CLI or 12-tool stdio MCP server (`nodereel mcp`), with SQLite + SHA-256 content-addressed caching (CAS), 46 nodes including local FFmpeg, BYOK and offline previews, CSV batch matrix fan-out, unified shot-manifest v1.0, and DaVinci Resolve FCPXML v1.10 export. Use when automating video/audio production graphs, running multimodal parameter sweeps or batch matrices, analyzing critical paths with flamegraphs, sharing verified .nodereel.zip workflow packs, avoiding repeated AI generation spend with CAS caching, or exporting timelines to CutBridge/DaVinci Resolve.
 ---
 
-# NodeReel v0.4.0 — Local-First Multimodal Node Workflow OS
+# NodeReel v0.5.0 — Local-First Multimodal Node Workflow OS
 
 Use `nodereel run local-delivery --json` for a local sample MP4 and ZIP with FFmpeg. Use `podcast-chapter-cut` for a captioned −14 LUFS MP4, `social-multi-aspect-pack` for vertical and square cuts, and `comfyui-workflow-bridge` for a local contact sheet and workflow checklist. Use `--comfy-mode preflight` to check the local inventory and only queue trusted workflows with explicit authorization. Retrieved images stay unverified. For the other five templates inspect demo nodes before claiming any output. A dry-run or mock gateway image stays unverified. Keep the remote job ID for recovery. Compare run snapshots before restoring a previous graph. Restoring alone does not execute it.
 
@@ -11,9 +11,9 @@ NodeReel provides 17 local media operations, five configurable BYOK nodes, seven
 
 The real delivery example in `examples/local-delivery.nodereel.json` reads `input.mp4` and saves a trimmed video plus a ZIP. Check `filePath` and `fileSha256` on materialized outputs. Avoid concurrent writer processes in a shared workspace.
 
-Install once via Homebrew (`brew install xixihhhh/tap/nodereel`) or invoke zero-install using the pinned `v0.4.0` Release tarball below.
+Install once via Homebrew (`brew install xixihhhh/tap/nodereel`) or invoke zero-install using the pinned `v0.5.0` Release tarball below.
 
-Run `nodereel pack validate examples/sample-node-pack --json` for isolated checks of a declarative pack. It grants no permissions. Studio can compare any two historical runs under Runs & CAS.
+Run `nodereel pack validate examples/sample-node-pack --json` for isolated checks of a declarative pack. It grants no permissions. Use `nodereel pack export` / `nodereel pack verify` for self-contained SHA-256 verified `.nodereel.zip` workflow packs, `nodereel sweep` for multi-dimensional parameter grids with shared CAS caching, and `nodereel profile --svg` for DAG critical-path flamegraphs. Studio can compare any two historical runs under Runs & CAS.
 
 ## When to Use `nodereel`
 
@@ -31,38 +31,42 @@ brew install xixihhhh/tap/nodereel
 nodereel studio --port 4180
 ```
 
-Or zero-install via pinned `v0.4.0` Release tarball:
+Or zero-install via pinned `v0.5.0` Release tarball:
 
 ```bash
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel studio --port 4180
 ```
 
 ### 2. Validate & Execute a Workflow DAG (with SHA-256 CAS Caching)
 
 ```bash
 # Inspect all 46 nodes and 9 built-in templates
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel nodes --json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel templates
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel nodes --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel templates
 
 # Validate port type compatibility & cycle detection
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel validate ai-short-drama --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel validate ai-short-drama --json
 
 # Preview a template without paid calls
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run --json
 
 # Recompute one node and its descendants
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run --from-node burn_captions --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run --from-node burn_captions --json
 ```
 
-### 3. CSV × Variants Batch Matrix & CAS Cache Analytics
+### 3. Parameter Sweep, Flamegraph Profiler, `.nodereel.zip` Packs & Batch Matrix
 
 ```bash
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run --json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel cache stats --json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel cache prune --max-age-days 14 --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel profile local-delivery --dry-run --svg profile.svg --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack verify local-delivery.nodereel.zip --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel cache stats --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel cache prune --max-age-days 14 --json
 ```
 
-## MCP Server (`nodereel mcp` — 10 Native Stdio Tools)
+## MCP Server (`nodereel mcp` — 12 Native Stdio Tools)
 
 Register in Claude Code, Cursor, Codex, or OpenClaw:
 
@@ -74,7 +78,7 @@ Register in Claude Code, Cursor, Codex, or OpenClaw:
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz",
         "nodereel",
         "mcp"
       ]
@@ -94,6 +98,8 @@ Available MCP tools:
 8. `prune_cache` — Prune cache by `maxAgeDays`, LRU `maxBytes`, or `clearAll: true`.
 9. `export_shot_manifest` — Emit canonical `shot-manifest.json` v1.0 interoperable with `cutbridge`, `hotclip`, and `clipforge`.
 10. `export_fcpxml` — Compile a workflow timeline into DaVinci Resolve / Final Cut Pro `FCPXML v1.10`.
+11. `run_parameter_sweep` — Expand a multi-dimensional parameter grid, schedule parallel/serial executions sharing CAS cache, and return structured matrix metrics + critical-path flamegraph profile.
+12. `export_workflow_pack` — Package workflow graph, optional sweep config, sample assets, and SHA-256 manifest into a deterministic, verified `.nodereel.zip` pack.
 
 ## Hard Rules
 

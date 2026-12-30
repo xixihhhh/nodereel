@@ -1,4 +1,6 @@
 import { demoHint, demoNodes } from "../utils/demo-nodes.js";
+import { BatchSweepPanel } from "./BatchSweepPanel.js";
+import { FlamegraphPanel } from "./FlamegraphPanel.js";
 import { RunDiffInspector } from "./RunDiffInspector.js";
 import { RunSnapshotPanel } from "./RunSnapshotPanel.js";
 import { readableError, runNotice } from "../utils/run-notice.js";
@@ -9,6 +11,7 @@ import {
   Copy,
   CopyPlus,
   Layers,
+  Package,
   Play,
   Plus,
   RotateCcw,
@@ -28,10 +31,14 @@ import {
   type NodeParamSchema,
   type NodeRunRecord,
   type RunRecord,
+  type SweepAxis,
+  type SweepConfig,
+  type SweepMatrixResult,
   type ValidationResult,
   type WorkflowDocument,
   type WorkflowNode,
   parseCsvRows,
+  profileRun,
 } from "../../../src/browser-engine.js";
 import { type Locale, t } from "../i18n.js";
 import { formatByteSize } from "../utils/geometry.js";
@@ -68,6 +75,15 @@ export interface InspectorPanelProps {
   isRunningBatch: boolean;
   batchProgress: { completed: number; total: number } | null;
   onRunBatch: (csv: string, variants: BatchVariant[], resumeBatchId?: string) => void;
+  sweepAxes: SweepAxis[];
+  sweepSchedule: "parallel" | "serial";
+  onChangeSweepAxes: (axes: SweepAxis[]) => void;
+  onChangeSweepSchedule: (schedule: "parallel" | "serial") => void;
+  sweeps: SweepMatrixResult[];
+  isRunningSweep: boolean;
+  sweepProgress: { completed: number; total: number } | null;
+  onRunSweep: (config: SweepConfig) => void;
+  onExportPack: (sweep?: SweepConfig) => void;
 }
 
 const DEFAULT_BATCH_CSV =
@@ -108,8 +124,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   isRunningBatch,
   batchProgress,
   onRunBatch,
+  sweepAxes,
+  sweepSchedule,
+  onChangeSweepAxes,
+  onChangeSweepSchedule,
+  sweeps,
+  isRunningSweep,
+  sweepProgress,
+  onRunSweep,
+  onExportPack,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [batchMode, setBatchMode] = useState<"sweep" | "csv">("sweep");
   const [batchCsv, setBatchCsv] = useState(workflow.batchSampleCsv || DEFAULT_BATCH_CSV);
   const [variants, setVariants] = useState<BatchVariant[]>(
     workflow.batchSampleVariants && workflow.batchSampleVariants.length > 0
@@ -134,6 +160,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const inspectedRun = useMemo(
     () => runs.find((r) => r.id === activeRunId) ?? runs[0] ?? null,
     [runs, activeRunId]
+  );
+
+  const inspectedRunProfile = useMemo(
+    () => (inspectedRun ? profileRun(inspectedRun, workflow) : null),
+    [inspectedRun, workflow]
   );
 
   const demos = demoNodes(workflow);
@@ -558,6 +589,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </div>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    className="nr-btn nr-btn-emerald"
+                    onClick={() => onExportPack({ axes: sweepAxes, schedule: sweepSchedule, maxConcurrency: sweepSchedule === "serial" ? 1 : 4 })}
+                    data-testid="overview-export-pack-btn"
+                  >
+                    <Package size={13} />
+                    <span>{t(locale, "exportPack")} (.nodereel.zip)</span>
+                  </button>
                   {!validation.valid && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                       {validation.issues.map((iss, i) => (
@@ -699,7 +739,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 )}
                 <RunDiffInspector runs={runs} current={inspectedRun} local={local} locale={locale} />
                 <RunSnapshotPanel run={inspectedRun} current={workflow} locale={locale}
-                  disabled={isRunning || isRunningBatch} onRestore={onRestoreRun} />
+                  disabled={isRunning || isRunningBatch || isRunningSweep} onRestore={onRestoreRun} />
+                {inspectedRunProfile && (
+                  <FlamegraphPanel
+                    profile={inspectedRunProfile}
+                    locale={locale}
+                    onFocusNode={onFocusNode}
+                    testIdPrefix="run-fg"
+                  />
+                )}
                 <div className="nr-section-card">
                   <div className="nr-section-head">
                     <span className="nr-section-title">{t(locale, "executionWaterfall")}</span>
@@ -793,8 +841,48 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </>
         )}
 
-        {/* TAB 3: BATCH MATRIX RUNNER */}
+        {/* TAB 3: BATCH SWEEP & CSV MATRIX RUNNER */}
         {activeTab === "batch" && (
+          <>
+            <div className="nr-segmented" role="tablist" aria-label="Batch mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={batchMode === "sweep"}
+                className={`nr-seg-btn${batchMode === "sweep" ? " active" : ""}`}
+                onClick={() => setBatchMode("sweep")}
+                data-testid="batch-mode-sweep"
+              >
+                {t(locale, "batchModeSweep")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={batchMode === "csv"}
+                className={`nr-seg-btn${batchMode === "csv" ? " active" : ""}`}
+                onClick={() => setBatchMode("csv")}
+                data-testid="batch-mode-csv"
+              >
+                {t(locale, "batchModeCsv")}
+              </button>
+            </div>
+
+            {batchMode === "sweep" ? (
+              <BatchSweepPanel
+                locale={locale}
+                workflow={workflow}
+                axes={sweepAxes}
+                schedule={sweepSchedule}
+                onChangeAxes={onChangeSweepAxes}
+                onChangeSchedule={onChangeSweepSchedule}
+                isRunning={isRunningSweep}
+                progress={sweepProgress}
+                sweeps={sweeps}
+                onRunSweep={onRunSweep}
+                onExportPack={onExportPack}
+                onFocusNode={onFocusNode}
+              />
+            ) : (
           <>
             <div className="nr-section-card">
               <div className="nr-section-head">
@@ -951,6 +1039,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   {t(locale, "noBatchesYet")}
                 </p>
               </div>
+            )}
+          </>
             )}
           </>
         )}

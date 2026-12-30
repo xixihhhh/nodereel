@@ -13,7 +13,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![Security Audit](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.4.0](https://img.shields.io/badge/release-v0.4.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.4.0)
+[![Release v0.5.0](https://img.shields.io/badge/release-v0.5.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.5.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -48,7 +48,17 @@ nodereel run comfyui-workflow-bridge --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --comfy-mode preflight --comfy-endpoint http://127.0.0.1:8188 --json
 nodereel pack validate examples/sample-node-pack --json
+nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --svg sweep.svg --json
+nodereel profile local-delivery --svg flamegraph.svg --json
+nodereel pack export local-delivery --out local-delivery.nodereel.zip --json
+nodereel pack verify local-delivery.nodereel.zip --json
 ```
+
+### Parameter sweeps, execution flamegraphs & portable `.nodereel.zip` packs
+
+- **Parameter Sweep Matrix (`nodereel sweep` / Studio Batch → Parameter Sweep / MCP `run_parameter_sweep`)**: Define multi-dimensional Cartesian grids over any node parameter (`trim.endSec`, `burn.stylePreset`, `fps`, or `var:` placeholders) in parallel or serial mode. Shared upstream nodes serialize on identical SHA-256 cache keys and execute **strictly once** across all variants, reporting per-variant cache hit rates, latency, per-node reuse counts, and output artifact hashes.
+- **Execution Flamegraph (`nodereel profile --svg` / Studio Runs & Sweep panels)**: Records per-node start/end offsets, concurrency lanes, CAS hit status, and the DAG **Critical Path**. Inspect interactively with zoom, hover details, CAS-hit highlighting, and standalone SVG export.
+- **Portable `.nodereel.zip` Packs (`nodereel pack export|verify` / Studio `Pack .zip` / MCP `export_workflow_pack`)**: Bundle the workflow graph, optional sweep grid, small sample assets, `manifest.json`, and `SHA256SUMS.txt` into a deterministic PKZIP archive. Verification rejects path traversal, symlinks, duplicate entries, CRC-32 corruption, and SHA-256 tampering.
 
 ### Check a ComfyUI graph
 
@@ -97,8 +107,8 @@ flowchart LR
   end
 
   subgraph Interfaces["Headless Automation"]
-    CLI["CLI (nodereel run / batch / cache)"]
-    MCP["10-Tool Stdio MCP Server (nodereel mcp)"]
+    CLI["CLI (nodereel run / sweep / profile / pack / cache)"]
+    MCP["12-Tool Stdio MCP Server (nodereel mcp)"]
   end
 
   Canvas --> Modes
@@ -133,18 +143,23 @@ nodereel studio --port 4180
 
 ```bash
 # Start Local Studio
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel studio --port 4180
 
 # Validate & execute any template or .nodereel.json workflow
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
 
 # Repeat to inspect preview cache hits
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel cache stats
+
+# Run 2x2 parameter sweep, profile flamegraph, and export/verify portable .nodereel.zip pack
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack verify local-delivery.nodereel.zip
 
 # Run CSV batch matrix fan-out
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### Deliver a real MP4 and ZIP
@@ -182,9 +197,9 @@ The first four templates have no demo steps. `ai-short-drama`, `ecommerce-batch-
 
 ---
 
-## 10-Tool Stdio MCP Server (`nodereel mcp`)
+## 12-Tool Stdio MCP Server (`nodereel mcp`)
 
-The [v0.4.0 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.4.0) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
+The [v0.5.0 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.5.0) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
 
 Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenClaw**:
 
@@ -196,7 +211,7 @@ Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenCl
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.4.0/nodereel-0.4.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz",
         "nodereel",
         "mcp"
       ]
@@ -205,7 +220,7 @@ Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenCl
 }
 ```
 
-Tools exposed: `list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`.
+Tools exposed: `list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `run_parameter_sweep` · `export_workflow_pack` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`.
 
 ---
 
@@ -221,7 +236,7 @@ Tools exposed: `list_nodes` · `list_templates` · `validate_workflow` · `run_w
 | `Click Wire` / `Del` | Disconnect wire / Delete selected node |
 
 Local Studio REST + SSE endpoints (`nodereel studio --port 4180`):
-`GET /api/health` · `GET /api/nodes` · `GET /api/templates` · `POST /api/validate` · `GET/POST/PUT/DELETE /api/workflows` · `POST/GET /api/runs` · `GET /api/runs?summary=1` · `GET /api/runs/:id/stream` (SSE) · `POST/GET /api/batch` · `GET /api/cache/stats` · `POST /api/cache/prune` · `GET /api/artifacts/:hash`.
+`GET /api/health` · `GET /api/nodes` · `GET /api/templates` · `POST /api/validate` · `GET/POST/PUT/DELETE /api/workflows` · `POST/GET /api/runs` · `GET /api/runs?summary=1` · `GET /api/runs/:id/stream` (SSE) · `GET /api/runs/:id/profile` · `POST /api/sweep` · `POST /api/pack/export` · `POST /api/pack/verify` · `POST/GET /api/batch` · `GET /api/cache/stats` · `POST /api/cache/prune` · `GET /api/artifacts/:hash`.
 
 ---
 

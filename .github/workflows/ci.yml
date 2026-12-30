@@ -64,11 +64,15 @@ jobs:
         run: |
           SMOKE_WS=$(node -e "const fs=require('fs'),os=require('os'),path=require('path');const d=path.join(os.tmpdir(),'nodereel-ci-smoke');fs.rmSync(d,{recursive:true,force:true});fs.mkdirSync(d,{recursive:true});console.log(d.replace(/\\\\/g,'/'));")
           VER=$(node dist/cli/index.js --version)
-          test "$VER" = "0.4.0"
+          test "$VER" = "0.5.0"
           node dist/cli/index.js nodes --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<46) process.exit(1);"
           node dist/cli/index.js templates --json | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); if(d.count<9 || d.templates[0]?.id!=='local-delivery') process.exit(1);"
           node dist/cli/index.js pack validate examples/sample-node-pack --json
+          node dist/cli/index.js pack export local-delivery --out "$SMOKE_WS/local-delivery.nodereel.zip" --json
+          node dist/cli/index.js pack verify "$SMOKE_WS/local-delivery.nodereel.zip" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(!r.valid) process.exit(1);"
           node dist/cli/index.js validate ai-short-drama
           node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheMisses<12) process.exit(1);"
           node dist/cli/index.js run ai-short-drama --dry-run --workspace "$SMOKE_WS" --json | node -e "const r=JSON.parse(require('fs').readFileSync(0,'utf8')); if(r.status!=='completed'||r.cacheHits<12) process.exit(1);"
+          node dist/cli/index.js sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=a.mp4,b.mp4 --dry-run --workspace "$SMOKE_WS" --svg "$SMOKE_WS/sweep.svg" --json | node -e "const s=JSON.parse(require('fs').readFileSync(0,'utf8')); if(s.status!=='completed'||s.totalCombinations!==4||s.totalCacheHits<8) process.exit(1);"
+          node dist/cli/index.js profile local-delivery --dry-run --workspace "$SMOKE_WS" --svg "$SMOKE_WS/profile.svg" --json | node -e "const p=JSON.parse(require('fs').readFileSync(0,'utf8')); if(!p.profile||p.profile.spans.length<5) process.exit(1);"
           node dist/cli/index.js cache stats --workspace "$SMOKE_WS" --json | node -e "const s=JSON.parse(require('fs').readFileSync(0,'utf8')); if(s.totalHits<12) process.exit(1);"

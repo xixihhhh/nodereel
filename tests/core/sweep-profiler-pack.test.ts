@@ -11,6 +11,7 @@ import {
   NodeReelWorkspace,
   applySweepAssignments,
   buildDeterministicZip,
+  checkFfmpegAvailable,
   createStudioServer,
   expandParameterGrid,
   exportWorkflowPack,
@@ -29,6 +30,8 @@ import {
 
 const execFileAsync = promisify(execFile);
 const CLI_DIST = resolve("dist/cli/index.js");
+const hasFfmpeg = await checkFfmpegAvailable();
+const itFfmpeg = hasFfmpeg ? it : it.skip;
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -554,7 +557,7 @@ describe("Portable .nodereel.zip Workflow Pack Export, Determinism & Security Ve
 });
 
 describe("CLI (sweep / profile / pack export|verify) & Local Studio REST Endpoints", () => {
-  it("runs real FFmpeg 2x2 sweep on local-delivery via NodeReelWorkspace reusing shared upstream via Disk CAS", async () => {
+  itFfmpeg("runs real FFmpeg 2x2 sweep on local-delivery via NodeReelWorkspace reusing shared upstream via Disk CAS", async () => {
     const dir = makeTempDir("real-sweep");
     const ws = new NodeReelWorkspace(dir);
     try {

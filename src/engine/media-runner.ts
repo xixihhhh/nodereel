@@ -300,6 +300,7 @@ async function encode(args: string[], cwd: string, req: MediaOperationRequest) {
 
 export class NodeMediaExecutor implements MediaExecutor {
   private availableCache: boolean | null = null;
+  private samplePromise: Promise<string> | null = null;
   public readonly mediaDir: string;
   readonly fingerprintFile = fingerprintFile;
 
@@ -319,24 +320,34 @@ export class NodeMediaExecutor implements MediaExecutor {
     const dir = join(this.mediaDir, "..", "..", "samples");
     const sample = join(dir, "local-delivery-v1.mp4");
     if (statSync(sample, { throwIfNoEntry: false })?.isFile()) return sample;
-    await mkdir(dir, { recursive: true });
-    const scratch = await mkdtemp(join(dir, ".sample-"));
-    try {
-      const temp = join(scratch, "sample.mp4");
-      await execFileAsync("ffmpeg", [
-        "-nostdin", "-hide_banner", "-v", "error", "-f", "lavfi", "-i",
-        "testsrc2=s=1280x720:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
-        "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-af", "volume=0.12", "-shortest", temp,
-      ], { timeout: 30_000, signal }).catch(() => {
-        signal?.throwIfAborted();
-        throw new Error("Install ffmpeg with H.264 and AAC to create the sample clip.");
+    signal?.throwIfAborted();
+    if (!this.samplePromise) {
+      this.samplePromise = (async () => {
+        if (statSync(sample, { throwIfNoEntry: false })?.isFile()) return sample;
+        await mkdir(dir, { recursive: true });
+        const scratch = await mkdtemp(join(dir, ".sample-"));
+        try {
+          const temp = join(scratch, "sample.mp4");
+          await execFileAsync("ffmpeg", [
+            "-nostdin", "-hide_banner", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc2=s=1280x720:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-af", "volume=0.12", "-shortest", temp,
+          ], { timeout: 30_000 }).catch(() => {
+            throw new Error("Install ffmpeg with H.264 and AAC to create the sample clip.");
+          });
+          await rename(temp, sample);
+          return sample;
+        } finally {
+          await rm(scratch, { recursive: true, force: true });
+        }
+      })().finally(() => {
+        this.samplePromise = null;
       });
-      await rename(temp, sample);
-      return sample;
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
     }
+    const resolved = await this.samplePromise;
+    signal?.throwIfAborted();
+    return resolved;
   }
 
   /** Bounded derivatives from decoded pixels and mono PCM. Missing codecs

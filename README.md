@@ -13,7 +13,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![Security Audit](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.6.0](https://img.shields.io/badge/release-v0.6.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.0)
+[![Release v0.6.1](https://img.shields.io/badge/release-v0.6.1-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.1)
 [![License: MIT](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -68,7 +68,7 @@ Select **ComfyUI Bridge → Workflow Preset** to switch zero-config between the 
 ### 2026-12-31 AI model catalog & retired Sora guard
 
 AI nodes ship with a declarative `asOf: "2026-12-31"` catalog (`src/nodes/model-catalog.ts`) while always accepting arbitrary custom Model IDs:
-- **Video (`video.generate`)**: default `seedance-2.6`; curated suggestions include `seedance-2.6-flash`, `sand-ai/magi-2.5/text-to-video` (1080p 25fps native AV, 4–30s, up to 70 multimodal refs & prompt-driven video editing), `meta/muse-video-2` (`$0.08/s` 720p 24fps native AV), `sand-ai/magi-2/text-to-video` (482B MoE 1080p native AV), `wan3.0-video`, `kling-4.5-preview`, `MiniMax-H3`, `fal-ai/veo3.1`, `fal-ai/vidu/q3/text-to-video`, and `fal-ai/ltx-2/text-to-video/fast`.
+- **Video (`video.generate`)**: default `seedance-2.6`; curated suggestions include `seedance-2.6-flash`, `sand-ai/magi-2.5/text-to-video` (1080p 25fps native AV, 4–30s, up to 70 multimodal refs & prompt-driven video editing), `alibaba/happywan` (Alibaba HappyWan flagship: up to 45s continuous long shot, 480p/720p/1080p 24fps, 70 multimodal refs, 30+ language native AV & video edit/continuation; aliases `happywan`, `happywan-prime`, `alibaba/happy-wan/text-to-video`), `meta/muse-video-2` (`$0.08/s` 720p 24fps native AV), `sand-ai/magi-2/text-to-video` (482B MoE 1080p native AV), `wan3.0-video`, `kling-4.5-preview`, `MiniMax-H3`, `fal-ai/veo3.1`, `fal-ai/vidu/q3/text-to-video`, and `fal-ai/ltx-2/text-to-video/fast`.
 - **Image (`image.generate`, `image.edit`)**: default `gpt-image-2`; suggestions include `seedream-5-5`, `gemini-nano-banana-3`, and `fal-ai/flux-2-pro`.
 - **Text / Script / JSON / Vision**: default `deepseek-v4-flash` (vision `gpt-5.4-mini`); suggestions include `gpt-5.4-mini`, `qwen3.5-flash`, `deepseek-v4-pro`, and local Ollama `qwen3.5:4b`.
 - **Retired Sora API guard**: workflows explicitly naming `sora-2` or `sora-2-pro` raise clear preflight retirement warnings (OpenAI Sora API shut down 2026-09-24) with one-click migration to `seedance-2.6` / `sand-ai/magi-2.5/text-to-video` / `meta/muse-video-2` / `sand-ai/magi-2/text-to-video`, block live execution in `ByokAiClient`, and stay loadable & dry-run compatible for historical workflow JSON files.
@@ -152,23 +152,23 @@ nodereel studio --port 4180
 
 ```bash
 # Start Local Studio
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel studio --port 4180
 
 # Validate & execute any template or .nodereel.json workflow
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run
 
 # Repeat to inspect preview cache hits
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel cache stats
 
 # Run 2x2 parameter sweep, profile flamegraph, and export/verify portable .nodereel.zip pack
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack verify local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack verify local-delivery.nodereel.zip
 
 # Run CSV batch matrix fan-out
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### Deliver a real MP4 and ZIP
@@ -208,7 +208,7 @@ The first four templates have no demo steps. `ai-short-drama`, `ecommerce-batch-
 
 ## 12-Tool Stdio MCP Server (`nodereel mcp`)
 
-The [v0.6.0 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.0) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
+The [v0.6.1 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.1) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
 
 Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenClaw**:
 
@@ -220,7 +220,7 @@ Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenCl
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz",
         "nodereel",
         "mcp"
       ]

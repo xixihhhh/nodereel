@@ -29,6 +29,7 @@ export interface ModelCatalogEntry {
   default?: boolean;
   pricingHint?: string;
   capabilities?: readonly string[];
+  aliases?: readonly string[];
   localCompatible?: boolean;
   retiredAt?: string;
   replacement?: string;
@@ -84,6 +85,7 @@ const SORA_MIGRATION_TARGETS = [
   "seedance-2.6",
   "sand-ai/magi-2.5/text-to-video",
   "meta/muse-video-2",
+  "alibaba/happywan",
   "sand-ai/magi-2/text-to-video",
 ] as const;
 
@@ -125,6 +127,27 @@ export const MODEL_CATALOG: readonly ModelCatalogEntry[] = [
     lifecycle: "active",
     asOf: MODEL_CATALOG_AS_OF,
     capabilities: ["1080p", "25fps", "native-audio", "4-30s", "70-multimodal-refs", "prompt-video-edit"],
+  },
+  {
+    id: "alibaba/happywan",
+    modality: "video",
+    provider: "alibaba",
+    labelEn: "Alibaba HappyWan · Up to 45s 1080p 24fps AV (70 refs, 30+ langs)",
+    labelZh: "阿里 HappyWan · 最长 45s 1080p 24fps 原生音画（70 参考 / 30+ 语种）",
+    summaryEn: "Alibaba HappyWan flagship: continuous single-shot up to 45s, 480p/720p/1080p 24fps, 70 multimodal references, 30+ language native audio-video & video editing/continuation (aliases: happywan, happywan-prime, alibaba/happy-wan/text-to-video)",
+    summaryZh: "阿里旗舰 HappyWan：单次最长 45s 连续长镜头、480p/720p/1080p 24fps、70 多模态参考、30+ 语种原生音画与视频编辑/续拍（别名：happywan / happywan-prime / alibaba/happy-wan/text-to-video）",
+    lifecycle: "active",
+    asOf: MODEL_CATALOG_AS_OF,
+    aliases: ["happywan", "happywan-prime", "alibaba/happy-wan/text-to-video"],
+    capabilities: [
+      "45s-long-shot",
+      "480p-720p-1080p",
+      "24fps",
+      "70-multimodal-refs",
+      "30+-langs-native-audio",
+      "video-edit",
+      "video-extend",
+    ],
   },
   {
     id: "meta/muse-video-2",
@@ -510,7 +533,11 @@ export function findModelEntry(modelId: unknown): ModelCatalogEntry | undefined 
   const exact = MODEL_CATALOG.find((e) => e.id === trimmed);
   if (exact) return exact;
   const lower = normalizeModelId(trimmed);
-  const ci = MODEL_CATALOG.find((e) => normalizeModelId(e.id) === lower);
+  const ci = MODEL_CATALOG.find(
+    (e) =>
+      normalizeModelId(e.id) === lower ||
+      Boolean(e.aliases?.some((alias) => normalizeModelId(alias) === lower))
+  );
   if (ci) return ci;
   // Also recognize provider-prefixed or version-pinned retired Sora IDs (e.g. openai/sora-2, sora-2-2025-10-06)
   const stripped = lower.replace(/^(?:openai|azure|fal-ai)\//, "");

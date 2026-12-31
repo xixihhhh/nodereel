@@ -19,6 +19,7 @@ import {
   checkModelDeprecation,
   executeWorkflow,
   exportWorkflowPack,
+  findModelEntry,
   getActiveModelOptions,
   getComfyWorkflowPreset,
   getModelCatalog,
@@ -66,6 +67,7 @@ describe("2026-12-31 Declarative AI Model Catalog & Node Defaults", () => {
       "seedance-2.6",
       "seedance-2.6-flash",
       "sand-ai/magi-2.5/text-to-video",
+      "alibaba/happywan",
       "meta/muse-video-2",
       "sand-ai/magi-2/text-to-video",
       "wan3.0-video",
@@ -86,6 +88,21 @@ describe("2026-12-31 Declarative AI Model Catalog & Node Defaults", () => {
     expect(magi25?.summaryEn).toContain("1080p 25fps");
     expect(magi25?.summaryEn).toContain("4–30s");
     expect(magi25?.summaryEn).toContain("70");
+    const happywan = MODEL_CATALOG.find((m) => m.id === "alibaba/happywan");
+    expect(happywan).toMatchObject({
+      id: "alibaba/happywan",
+      modality: "video",
+      provider: "alibaba",
+      lifecycle: "active",
+      asOf: "2026-12-31",
+      aliases: ["happywan", "happywan-prime", "alibaba/happy-wan/text-to-video"],
+    });
+    expect(happywan?.summaryEn).toContain("45s");
+    expect(happywan?.summaryEn).toContain("70 multimodal references");
+    expect(happywan?.summaryEn).toContain("30+ language");
+    for (const alias of ["alibaba/happywan", "happywan", "happywan-prime", "alibaba/happy-wan/text-to-video", "HAPPYWAN-PRIME"]) {
+      expect(findModelEntry(alias)?.id, alias).toBe("alibaba/happywan");
+    }
     const muse2 = MODEL_CATALOG.find((m) => m.id === "meta/muse-video-2");
     expect(muse2?.pricingHint).toBe("$0.08/s");
 
@@ -113,7 +130,9 @@ describe("2026-12-31 Declarative AI Model Catalog & Node Defaults", () => {
     expect(videoModelParam.type).toBe("string");
     expect(videoModelParam.defaultValue).toBe("seedance-2.6");
     expect(videoModelParam.options?.map((o) => o.value)).toContain("sand-ai/magi-2.5/text-to-video");
+    expect(videoModelParam.options?.map((o) => o.value)).toContain("alibaba/happywan");
     expect(videoModelParam.options?.map((o) => o.value)).toContain("meta/muse-video-2");
+    expect(videoDef.params.find((p) => p.key === "durationSec")?.max).toBe(45);
 
     const imageDef = getNodeDefinition("image.generate")!;
     expect(imageDef.params.find((p) => p.key === "model")?.defaultValue).toBe("gpt-image-2");
@@ -161,10 +180,11 @@ describe("2026-12-31 Declarative AI Model Catalog & Node Defaults", () => {
 });
 
 describe("Parameter Matrix Sweep across 2026-12 Frontline Video Models", () => {
-  it("sweeps seedance-2.6, magi-2.5, muse-video-2, magi-2 and ltx-2/fast while sharing upstream CAS", async () => {
+  it("sweeps seedance-2.6, magi-2.5, alibaba/happywan, muse-video-2, magi-2 and ltx-2/fast while sharing upstream CAS", async () => {
     const models = [
       "seedance-2.6",
       "sand-ai/magi-2.5/text-to-video",
+      "alibaba/happywan",
       "meta/muse-video-2",
       "sand-ai/magi-2/text-to-video",
       "fal-ai/ltx-2/text-to-video/fast",
@@ -181,20 +201,20 @@ describe("Parameter Matrix Sweep across 2026-12 Frontline Video Models", () => {
     );
 
     expect(sweep.status).toBe("completed");
-    expect(sweep.totalCombinations).toBe(5);
-    expect(sweep.completedCombinations).toBe(5);
-    expect(new Set(sweep.cells.map((c) => c.outputHash)).size).toBe(5);
+    expect(sweep.totalCombinations).toBe(6);
+    expect(sweep.completedCombinations).toBe(6);
+    expect(new Set(sweep.cells.map((c) => c.outputHash)).size).toBe(6);
 
-    // Every common upstream node before shot_video executes STRICTLY ONCE and hits CAS 4 times!
+    // Every common upstream node before shot_video executes STRICTLY ONCE and hits CAS 5 times!
     for (const upstreamId of ["premise_in", "script_gen", "prompt_polish", "keyframe_art", "voice_tts", "audio_lufs", "asr_subs"]) {
       expect(sweep.nodeReuseSummary.find((n) => n.nodeId === upstreamId), upstreamId).toMatchObject({
         executions: 1,
-        cacheHits: 4,
+        cacheHits: 5,
       });
     }
     // shot_video executes once per distinct video model
     expect(sweep.nodeReuseSummary.find((n) => n.nodeId === "shot_video")).toMatchObject({
-      executions: 5,
+      executions: 6,
       cacheHits: 0,
     });
 

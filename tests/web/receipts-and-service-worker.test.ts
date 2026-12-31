@@ -42,7 +42,7 @@ describe("PWA scope", () => {
     const remove = vi.fn(async () => true);
     const worker = readFileSync("docs/sw.js", "utf8");
     const current = worker.match(/const CACHE_NAME = '([^']+)'/)![1]!;
-    expect(current).toMatch(/^nodereel-pwa-v0\.6\.0-sw5-[0-9a-f]{10}$/);
+    expect(current).toMatch(/^nodereel-pwa-v0\.6\.1-sw6-[0-9a-f]{10}$/);
     const open = vi.fn(async () => ({ match: async (key: string) => new Response(key) }));
     const fetch = vi.fn(async () => { throw new Error("offline"); });
     runInNewContext(worker, {

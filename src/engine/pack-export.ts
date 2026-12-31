@@ -24,7 +24,7 @@ import { NODE_REGISTRY } from "../nodes/registry.js";
 
 export const PACK_FORMAT = "nodereel-workflow-pack";
 export const PACK_SCHEMA_VERSION = "1.0";
-export const PACK_GENERATOR = "nodereel@0.6.0";
+export const PACK_GENERATOR = "nodereel@0.6.1";
 
 export const MAX_PACK_ENTRIES = 256;
 export const MAX_SINGLE_ASSET_BYTES = 4 * 1024 * 1024; // 4 MiB per sample asset

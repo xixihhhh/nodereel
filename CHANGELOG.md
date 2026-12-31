@@ -4,6 +4,13 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-31
+
+### Added
+- **Alibaba HappyWan Flagship Preset (`alibaba/happywan`)**: Added Alibaba HappyWan (up to 45s continuous single-shot, 480p/720p/1080p 24fps, 70 multimodal references, 30+ language native audio-video & video editing/continuation) to `src/nodes/model-catalog.ts` and `video.generate` dropdown presets alongside `seedance-2.6`, `sand-ai/magi-2.5/text-to-video`, `meta/muse-video-2`, and `wan3.0-video`, with alias resolution (`happywan`, `happywan-prime`, `alibaba/happy-wan/text-to-video`) and `video.generate` `durationSec` max raised to `45s`.
+- Extended Vitest catalog/sweep tests and real Chrome E2E verification to cover `alibaba/happywan`.
+- Refreshed offline PWA Service Worker cache key (`nodereel-pwa-v0.6.1-sw6-*`) while preserving `cache: 'reload'` and strict self-referencing canonical URLs.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added

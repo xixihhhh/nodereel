@@ -1,13 +1,13 @@
-# NodeReel v0.6.0 — Local-First Multimodal Node Workflow OS
+# NodeReel v0.6.1 — Local-First Multimodal Node Workflow OS
 
-> NodeReel is a typed workflow editor and local execution engine with 46 nodes, 17 FFmpeg operations, 2026-12-31 frontline AI model catalog (`seedance-2.6`, `sand-ai/magi-2.5/text-to-video`, `meta/muse-video-2`, `sand-ai/magi-2/text-to-video`, `gpt-image-2`, `deepseek-v4-flash`, Ollama `qwen3.5:4b`), retired Sora API preflight guards, LTX-2 (4K 50fps AV) & Wan 2.6+ ComfyUI local presets, SHA-256 file checks, SQLite receipts, multi-dimensional parameter sweeps, execution flamegraph profiler, portable `.nodereel.zip` workflow packs, CLI and 12 MCP tools.
+> NodeReel is a typed workflow editor and local execution engine with 46 nodes, 17 FFmpeg operations, 2026-12-31 frontline AI model catalog (`seedance-2.6`, `sand-ai/magi-2.5/text-to-video`, `alibaba/happywan`, `meta/muse-video-2`, `sand-ai/magi-2/text-to-video`, `gpt-image-2`, `deepseek-v4-flash`, Ollama `qwen3.5:4b`), retired Sora API preflight guards, LTX-2 (4K 50fps AV) & Wan 2.6+ ComfyUI local presets, SHA-256 file checks, SQLite receipts, multi-dimensional parameter sweeps, execution flamegraph profiler, portable `.nodereel.zip` workflow packs, CLI and 12 MCP tools.
 
 ## Links
 - Browser preview PWA: https://xixihhhh.github.io/nodereel/
 - Offline interactive ComfyUI preflight, four ZIP inventories and a local Run-Diff replay: https://xixihhhh.github.io/nodereel/preflight-demo.html
 - GitHub Repository: https://github.com/xixihhhh/nodereel
 - Releases & Tarballs: https://github.com/xixihhhh/nodereel/releases
-- Official CLI Tarball (v0.6.0): https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz
+- Official CLI Tarball (v0.6.1): https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz
 - Homebrew Formula: `brew install xixihhhh/tap/nodereel`
 - Chinese Documentation: https://github.com/xixihhhh/nodereel/blob/main/README.zh-CN.md
 
@@ -33,12 +33,12 @@ Use Runs > Compare runs for parameter, latency, cache and artifact differences b
 
 ## CLI Quickstart (Node.js >= 20)
 - `brew install xixihhhh/tap/nodereel`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel studio --port 4180`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ai-short-drama --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel profile local-delivery --dry-run --svg profile.svg`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack verify local-delivery.nodereel.zip`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel cache stats`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel mcp`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel studio --port 4180`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel profile local-delivery --dry-run --svg profile.svg`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack verify local-delivery.nodereel.zip`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel cache stats`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel mcp`

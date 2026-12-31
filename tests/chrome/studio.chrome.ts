@@ -162,6 +162,7 @@ it("runs four real local deliveries, downloads the ZIPs and compares any two his
     );
     expect(videoOptionValues).toContain("seedance-2.6");
     expect(videoOptionValues).toContain("sand-ai/magi-2.5/text-to-video");
+    expect(videoOptionValues).toContain("alibaba/happywan");
     expect(videoOptionValues).toContain("meta/muse-video-2");
     expect(videoOptionValues).toContain("sand-ai/magi-2/text-to-video");
     expect(videoOptionValues).toContain("fal-ai/ltx-2/text-to-video/fast");
@@ -191,20 +192,20 @@ it("runs four real local deliveries, downloads the ZIPs and compares any two his
     expect(await videoModelInput.inputValue()).toBe("seedance-2.6");
     expect(await depWarn.count()).toBe(0);
 
-    // Run 3x2 parameter sweep with seedance-2.6, sand-ai/magi-2.5/text-to-video & meta/muse-video-2 on ai-short-drama
+    // Run 4x2 parameter sweep with seedance-2.6, sand-ai/magi-2.5/text-to-video, alibaba/happywan & meta/muse-video-2 on ai-short-drama
     await page.getByTestId("tab-batch").click();
     await page.getByTestId("batch-mode-sweep").waitFor();
     expect(await page.getByTestId("sweep-axis-key-0").inputValue()).toBe("shot_video.model");
     expect(await page.getByTestId("sweep-axis-values-0").inputValue()).toContain("seedance-2.6");
     expect(await page.getByTestId("sweep-axis-values-0").inputValue()).toContain("meta/muse-video-2");
-    await page.getByTestId("sweep-axis-values-0").fill("seedance-2.6, sand-ai/magi-2.5/text-to-video, meta/muse-video-2");
+    await page.getByTestId("sweep-axis-values-0").fill("seedance-2.6, sand-ai/magi-2.5/text-to-video, alibaba/happywan, meta/muse-video-2");
     await page.getByTestId("sweep-axis-values-0").blur();
-    expect(await page.getByTestId("sweep-combo-count").innerText()).toBe("3×2 = 6");
+    expect(await page.getByTestId("sweep-combo-count").innerText()).toBe("4×2 = 8");
     await page.getByTestId("run-sweep-btn").click();
     await page.getByTestId("sweep-results-card").waitFor({ timeout: 90000 });
-    expect(await page.getByTestId("sweep-completed-count").innerText()).toBe("6/6");
-    expect(await page.getByTestId("sweep-reuse-script_gen").innerText()).toContain("1 run · 5 HIT");
-    await screenshot(page, "wave8-model-sweep-1440-en");
+    expect(await page.getByTestId("sweep-completed-count").innerText()).toBe("8/8");
+    expect(await page.getByTestId("sweep-reuse-script_gen").innerText()).toContain("1 run · 7 HIT");
+    await screenshot(page, "wave8b-happywan-sweep-1440-en");
 
     // Wave-7 E2E: 1440x900 & 390x844 bilingual verification of 2x2 Parameter Sweep,
     // Flamegraph zoom/hover/CAS-hit highlight/SVG export, and .nodereel.zip pack download.

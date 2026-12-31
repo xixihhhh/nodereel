@@ -498,7 +498,7 @@ export const AI_NODES: NodeDefinition[] = [
     params: [
       PROVIDER_PARAM,
       VIDEO_MODEL_PARAM,
-      { key: "durationSec", labelEn: "Duration (s)", labelZh: "时长(秒)", type: "number", defaultValue: 5, min: 2, max: 30, step: 1 },
+      { key: "durationSec", labelEn: "Duration (s)", labelZh: "时长(秒)", type: "number", defaultValue: 5, min: 2, max: 45, step: 1 },
       { key: "fps", labelEn: "FPS", labelZh: "帧率", type: "number", defaultValue: 24, min: 12, max: 60, step: 1 },
       { key: "cameraMotion", labelEn: "Camera Motion", labelZh: "镜头运动", type: "string", defaultValue: "cinematic slow dolly-in" },
     ],

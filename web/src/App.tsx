@@ -84,7 +84,7 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [health, setHealth] = useState<RuntimeHealthInfo>({
     mode: "browser",
-    version: "0.5.0",
+    version: "0.6.0",
     ffmpegAvailable: false,
   });
   const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({
@@ -439,6 +439,19 @@ export const App: React.FC = () => {
     [commitWorkflow]
   );
 
+  const handleUpdateNodeParams = useCallback(
+    (nodeId: string, patch: Record<string, unknown>) => {
+      setNodeRuns({});
+      commitWorkflow((wf) => ({
+        ...wf,
+        nodes: wf.nodes.map((n) =>
+          n.id === nodeId ? { ...n, params: { ...n.params, ...patch } } : n
+        ),
+      }));
+    },
+    [commitWorkflow]
+  );
+
   const chooseVideo = useCallback(async (file: File) => {
     if (importing || isRunning || health.mode !== "local") return;
     setImporting(true);
@@ -747,13 +760,14 @@ export const App: React.FC = () => {
   );
 
   const handleRunSweep = useCallback(
-    async (config: SweepConfig) => {
+    async (config: SweepConfig, dryRun?: boolean) => {
       if (isRunningSweep || isRunning || importing) return;
       setIsRunningSweep(true);
       const total = config.axes.reduce((prod, a) => prod * Math.max(1, a.values.length), 1);
       setSweepProgress({ completed: 0, total });
       try {
         const result = await runtime.runSweep(workflow, config, {
+          dryRun,
           onCellDone: (completed, totalCount) => setSweepProgress({ completed, total: totalCount }),
         });
         setSweeps((prev) => [result, ...prev].slice(0, 12));
@@ -964,6 +978,7 @@ export const App: React.FC = () => {
           selectedNodeRun={selectedNode ? nodeRuns[selectedNode.id] : undefined}
           onUpdateNodeLabel={handleUpdateNodeLabel}
           onUpdateNodeParam={handleUpdateNodeParam}
+          onUpdateNodeParams={handleUpdateNodeParams}
           onRerunFromNode={(nodeId) => void handleRunWorkflow(nodeId)}
           onDuplicateNode={handleDuplicateNode}
           onDeleteNode={handleDeleteNode}
@@ -989,7 +1004,7 @@ export const App: React.FC = () => {
           sweeps={sweeps}
           isRunningSweep={isRunningSweep}
           sweepProgress={sweepProgress}
-          onRunSweep={(cfg) => void handleRunSweep(cfg)}
+          onRunSweep={(cfg, dryRun) => void handleRunSweep(cfg, dryRun)}
           onExportPack={(cfg) => handleExportPack(cfg)}
         />
 

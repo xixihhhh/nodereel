@@ -33,7 +33,7 @@ import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const MCP_SERVER_NAME = "nodereel";
-export const MCP_SERVER_VERSION = "0.5.0";
+export const MCP_SERVER_VERSION = "0.6.0";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -81,7 +81,7 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "validate_workflow",
     description:
-      "Validate a NodeReel workflow JSON (from inline object, file path, or templateId) for port type compatibility, missing ports, and DAG cycles with exact cycle paths.",
+      "Validate a NodeReel workflow JSON (from inline object, file path, or templateId) for port type compatibility, missing ports, DAG cycles with exact cycle paths, and retired AI model preflight warnings (such as OpenAI Sora API shutdown).",
     inputSchema: {
       type: "object",
       properties: {

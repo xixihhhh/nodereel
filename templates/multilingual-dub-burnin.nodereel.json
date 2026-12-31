@@ -91,7 +91,7 @@
       },
       "params": {
         "provider": "openai",
-        "model": "gpt-4.1-mini",
+        "model": "deepseek-v4-flash",
         "system": "Translate and adapt video narration preserving timing rhythm and punchy creator phrasing.",
         "temperature": 0.4
       }

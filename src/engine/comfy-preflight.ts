@@ -14,6 +14,22 @@ export interface ComfyReport {
   ready: boolean;
 }
 
+export type ComfyPresetId = "default" | "ltx-2-4k-50fps-av" | "wan-2.6-local";
+
+export interface ComfyWorkflowPreset {
+  id: ComfyPresetId;
+  labelEn: string;
+  labelZh: string;
+  summaryEn: string;
+  summaryZh: string;
+  resolution: string;
+  fps: number;
+  nativeAudio: boolean;
+  vramHint: string;
+  prompt: ComfyPrompt;
+  sampleObjectInfo: Dict;
+}
+
 export const DEFAULT_COMFY_PROMPT: ComfyPrompt = {
   "1": { class_type: "LoadImage", inputs: { image: "contact-sheet.png" } },
   "2": { class_type: "ImageScale", inputs: {
@@ -21,6 +37,237 @@ export const DEFAULT_COMFY_PROMPT: ComfyPrompt = {
   } },
   "3": { class_type: "SaveImage", inputs: { images: ["2", 0], filename_prefix: "NodeReel" } },
 };
+
+export const LTX2_4K_50FPS_AV_PROMPT: ComfyPrompt = {
+  "1": {
+    class_type: "CheckpointLoaderSimple",
+    inputs: { ckpt_name: "ltx-2-19b-dev-fp8.safetensors" },
+  },
+  "2": {
+    class_type: "CLIPLoader",
+    inputs: { clip_name: "gemma-3-12b-it-fp8.safetensors", type: "ltxv" },
+  },
+  "3": {
+    class_type: "CLIPTextEncode",
+    inputs: {
+      clip: ["2", 0],
+      text: "Cinematic 4K 50fps tracking shot through rain-soaked Tokyo neon alley, synchronized rain ambience and distant footsteps",
+    },
+  },
+  "4": {
+    class_type: "CLIPTextEncode",
+    inputs: {
+      clip: ["2", 0],
+      text: "blurry, jitter, low contrast, distorted audio, watermark",
+    },
+  },
+  "5": {
+    class_type: "EmptyLTXVLatentVideo",
+    inputs: { width: 3840, height: 2160, length: 251, batch_size: 1 },
+  },
+  "6": {
+    class_type: "LTXVEmptyLatentAudio",
+    inputs: { frames_number: 251, frame_rate: 50, batch_size: 1 },
+  },
+  "7": {
+    class_type: "LTXVConcatAVLatent",
+    inputs: { video_latent: ["5", 0], audio_latent: ["6", 0] },
+  },
+  "8": {
+    class_type: "KSampler",
+    inputs: {
+      model: ["1", 0],
+      positive: ["3", 0],
+      negative: ["4", 0],
+      latent_image: ["7", 0],
+      seed: 20261231,
+      steps: 25,
+      cfg: 3.0,
+      sampler_name: "euler",
+      scheduler: "simple",
+      denoise: 1.0,
+    },
+  },
+  "9": {
+    class_type: "LTXVSeparateAVLatent",
+    inputs: { av_latent: ["8", 0] },
+  },
+  "10": {
+    class_type: "VAEDecode",
+    inputs: { samples: ["9", 0], vae: ["1", 2] },
+  },
+  "11": {
+    class_type: "LTXVAudioVAEDecode",
+    inputs: { samples: ["9", 1], audio_vae: ["1", 2] },
+  },
+  "12": {
+    class_type: "CreateVideo",
+    inputs: { images: ["10", 0], audio: ["11", 0], fps: 50 },
+  },
+  "13": {
+    class_type: "SaveVideo",
+    inputs: {
+      video: ["12", 0],
+      filename_prefix: "NodeReel_LTX2_4K50",
+      format: "mp4",
+      codec: "h264",
+    },
+  },
+};
+
+export const WAN26_LOCAL_PROMPT: ComfyPrompt = {
+  "1": {
+    class_type: "UNETLoader",
+    inputs: {
+      unet_name: "wan2.6_t2v_14B_fp8_e4m3fn.safetensors",
+      weight_dtype: "fp8_e4m3fn",
+    },
+  },
+  "2": {
+    class_type: "CLIPLoader",
+    inputs: {
+      clip_name: "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      type: "wan",
+    },
+  },
+  "3": {
+    class_type: "VAELoader",
+    inputs: { vae_name: "wan_2.6_vae.safetensors" },
+  },
+  "4": {
+    class_type: "CLIPTextEncode",
+    inputs: {
+      clip: ["2", 0],
+      text: "Studio tabletop macro shot of a matte titanium kettle pouring coffee under warm rim lighting, smooth slow dolly-in",
+    },
+  },
+  "5": {
+    class_type: "CLIPTextEncode",
+    inputs: {
+      clip: ["2", 0],
+      text: "blurry, flickering, static frame, artifacts, watermark",
+    },
+  },
+  "6": {
+    class_type: "EmptyWanLatentVideo",
+    inputs: { width: 1280, height: 720, length: 121, batch_size: 1 },
+  },
+  "7": {
+    class_type: "KSampler",
+    inputs: {
+      model: ["1", 0],
+      positive: ["4", 0],
+      negative: ["5", 0],
+      latent_image: ["6", 0],
+      seed: 20261231,
+      steps: 30,
+      cfg: 5.0,
+      sampler_name: "uni_pc",
+      scheduler: "simple",
+      denoise: 1.0,
+    },
+  },
+  "8": {
+    class_type: "VAEDecode",
+    inputs: { samples: ["7", 0], vae: ["3", 0] },
+  },
+  "9": {
+    class_type: "CreateVideo",
+    inputs: { images: ["8", 0], fps: 24 },
+  },
+  "10": {
+    class_type: "SaveVideo",
+    inputs: {
+      video: ["9", 0],
+      filename_prefix: "NodeReel_Wan26",
+      format: "mp4",
+      codec: "h264",
+    },
+  },
+};
+
+export const COMFY_WORKFLOW_PRESETS: readonly ComfyWorkflowPreset[] = [
+  {
+    id: "default",
+    labelEn: "Contact Sheet Scale (Default / Custom JSON)",
+    labelZh: "默认参考图缩放 / 自定义 JSON",
+    summaryEn: "Key-free 3-node LoadImage -> ImageScale -> SaveImage bridge",
+    summaryZh: "免模型 3 节点参考图缩放与离线打包模板",
+    resolution: "1280×720",
+    fps: 24,
+    nativeAudio: false,
+    vramHint: "CPU / any GPU",
+    prompt: DEFAULT_COMFY_PROMPT,
+    sampleObjectInfo: {
+      LoadImage: {},
+      ImageScale: {},
+      SaveImage: {},
+    },
+  },
+  {
+    id: "ltx-2-4k-50fps-av",
+    labelEn: "LTX-2 (4K 50fps Audio-Video Local)",
+    labelZh: "LTX-2 (4K 50fps Audio-Video Local · 原生音画)",
+    summaryEn: "Joint audio-video 3840×2160 @ 50fps local ComfyUI workflow with LTX-2 19B FP8 + Gemma 3 12B text encoder",
+    summaryZh: "本地开源 LTX-2 19B FP8 4K 50fps 原生音画联合生成预检模板（含音频潜空间拼接与解码）",
+    resolution: "3840×2160",
+    fps: 50,
+    nativeAudio: true,
+    vramHint: "24GB+ VRAM (fp8)",
+    prompt: LTX2_4K_50FPS_AV_PROMPT,
+    sampleObjectInfo: {
+      CheckpointLoaderSimple: {
+        input: { required: { ckpt_name: [["ltx-2-19b-dev-fp8.safetensors"]] } },
+      },
+      CLIPLoader: {
+        input: { required: { clip_name: [["gemma-3-12b-it-fp8.safetensors"]], type: [["ltxv"]] } },
+      },
+      CLIPTextEncode: {},
+      EmptyLTXVLatentVideo: {},
+      LTXVEmptyLatentAudio: {},
+      LTXVConcatAVLatent: {},
+      KSampler: {},
+      LTXVSeparateAVLatent: {},
+      VAEDecode: {},
+      LTXVAudioVAEDecode: {},
+      CreateVideo: {},
+      SaveVideo: {},
+    },
+  },
+  {
+    id: "wan-2.6-local",
+    labelEn: "Wan 2.6+ Local",
+    labelZh: "Wan 2.6+ Local（本地视频生成）",
+    summaryEn: "Local open-weights Wan 2.6+ 14B FP8 720p 24fps ComfyUI text-to-video preflight template",
+    summaryZh: "本地开源 Wan 2.6+ 14B FP8 720p 24fps 文生视频 ComfyUI 预检模板",
+    resolution: "1280×720",
+    fps: 24,
+    nativeAudio: false,
+    vramHint: "16GB+ VRAM (fp8)",
+    prompt: WAN26_LOCAL_PROMPT,
+    sampleObjectInfo: {
+      UNETLoader: {
+        input: { required: { unet_name: [["wan2.6_t2v_14B_fp8_e4m3fn.safetensors"]], weight_dtype: [["fp8_e4m3fn"]] } },
+      },
+      CLIPLoader: {
+        input: { required: { clip_name: [["umt5_xxl_fp8_e4m3fn_scaled.safetensors"]], type: [["wan"]] } },
+      },
+      VAELoader: {
+        input: { required: { vae_name: [["wan_2.6_vae.safetensors"]] } },
+      },
+      CLIPTextEncode: {},
+      EmptyWanLatentVideo: {},
+      KSampler: {},
+      VAEDecode: {},
+      CreateVideo: {},
+      SaveVideo: {},
+    },
+  },
+] as const;
+
+export function getComfyWorkflowPreset(id: string): ComfyWorkflowPreset | undefined {
+  return COMFY_WORKFLOW_PRESETS.find((preset) => preset.id === id);
+}
 
 export function isObject(value: unknown): value is Dict {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -39,6 +286,13 @@ function documentObject(input: unknown, name: string): Dict {
 const modelKey = /^(?:ckpt_name|checkpoint|unet_name|vae_name|lora_name|clip_name\d*|control_net_name|model_name|diffusion_model|style_model_name|clip_vision|upscale_model_name)$/;
 const modelFile = /\.(?:safetensors|ckpt|pt|pth|bin|gguf|onnx)$/i;
 const safeId = /^(?!__proto__$|constructor$|prototype$)[a-zA-Z0-9_.:-]{1,100}$/;
+const OUTPUT_NODE_CLASSES = new Set([
+  "SaveImage",
+  "PreviewImage",
+  "SaveVideo",
+  "VHS_VideoCombine",
+  "SaveAnimatedWEBP",
+]);
 const sorted = (values: string[]) => [...new Set(values)].sort();
 
 export function inspectComfyWorkflow(raw: unknown, objectInfo?: unknown): {
@@ -129,7 +383,9 @@ export function inspectComfyWorkflow(raw: unknown, objectInfo?: unknown): {
       for (const field of Object.keys(required)) if (!Object.hasOwn(inputs, field)) issues.push(`Missing input ${id}.${field}.`);
     }
   }
-  if (!requiredNodes.some(name => name === "SaveImage" || name === "PreviewImage")) issues.push("Connect a SaveImage or PreviewImage node.");
+  if (!requiredNodes.some(name => OUTPUT_NODE_CLASSES.has(name))) {
+    issues.push("Connect a SaveImage, PreviewImage, or SaveVideo node.");
+  }
   return {
     workflow: editor ? api : graph, prompt: editor ? undefined : graph,
     report: {

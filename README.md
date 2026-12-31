@@ -13,7 +13,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![Security Audit](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.5.0](https://img.shields.io/badge/release-v0.5.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.5.0)
+[![Release v0.6.0](https://img.shields.io/badge/release-v0.6.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -46,6 +46,7 @@ nodereel run podcast-chapter-cut --json
 nodereel run social-multi-aspect-pack --json
 nodereel run comfyui-workflow-bridge --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --dry-run --json
+nodereel run comfyui-workflow-bridge --comfy-preset ltx-2-4k-50fps-av --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --comfy-mode preflight --comfy-endpoint http://127.0.0.1:8188 --json
 nodereel pack validate examples/sample-node-pack --json
 nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --svg sweep.svg --json
@@ -62,7 +63,15 @@ nodereel pack verify local-delivery.nodereel.zip --json
 
 ### Check a ComfyUI graph
 
-Select **ComfyUI Bridge → Import ComfyUI JSON**. The [editor format](https://docs.comfy.org/specs/workflow_json) supports inspection. Queueing requires an API export. Offline checks list required classes, models and broken links. Supply a saved `object_info` snapshot via `--comfy-inventory object_info.json` or in the node editor to check availability without a server. An unchecked model stays unconfirmed. A verified ZIP certifies the written files only.
+Select **ComfyUI Bridge → Workflow Preset** to switch zero-config between the key-free default contact-sheet graph, **`LTX-2 (4K 50fps Audio-Video Local)`**, and **`Wan 2.6+ Local`** (or click **Import ComfyUI JSON**). The [editor format](https://docs.comfy.org/specs/workflow_json) supports inspection. Queueing requires an API export. Offline checks list required classes, models and broken links, supporting `SaveImage`, `PreviewImage`, `SaveVideo`, and `VHS_VideoCombine` outputs. Supply a saved `object_info` snapshot via `--comfy-inventory object_info.json` or in the node editor to check availability without a server. An unchecked model stays unconfirmed. A verified ZIP certifies the written files only.
+
+### 2026-12-31 AI model catalog & retired Sora guard
+
+AI nodes ship with a declarative `asOf: "2026-12-31"` catalog (`src/nodes/model-catalog.ts`) while always accepting arbitrary custom Model IDs:
+- **Video (`video.generate`)**: default `seedance-2.6`; curated suggestions include `seedance-2.6-flash`, `sand-ai/magi-2.5/text-to-video` (1080p 25fps native AV, 4–30s, up to 70 multimodal refs & prompt-driven video editing), `meta/muse-video-2` (`$0.08/s` 720p 24fps native AV), `sand-ai/magi-2/text-to-video` (482B MoE 1080p native AV), `wan3.0-video`, `kling-4.5-preview`, `MiniMax-H3`, `fal-ai/veo3.1`, `fal-ai/vidu/q3/text-to-video`, and `fal-ai/ltx-2/text-to-video/fast`.
+- **Image (`image.generate`, `image.edit`)**: default `gpt-image-2`; suggestions include `seedream-5-5`, `gemini-nano-banana-3`, and `fal-ai/flux-2-pro`.
+- **Text / Script / JSON / Vision**: default `deepseek-v4-flash` (vision `gpt-5.4-mini`); suggestions include `gpt-5.4-mini`, `qwen3.5-flash`, `deepseek-v4-pro`, and local Ollama `qwen3.5:4b`.
+- **Retired Sora API guard**: workflows explicitly naming `sora-2` or `sora-2-pro` raise clear preflight retirement warnings (OpenAI Sora API shut down 2026-09-24) with one-click migration to `seedance-2.6` / `sand-ai/magi-2.5/text-to-video` / `meta/muse-video-2` / `sand-ai/magi-2/text-to-video`, block live execution in `ByokAiClient`, and stay loadable & dry-run compatible for historical workflow JSON files.
 
 Choose **Check local server** to compare against [ComfyUI's local API](https://docs.comfy.org/development/comfyui-server/comms_routes). Choose **Upload reference and run locally** or `--comfy-mode run` only after checking the graph and trusting the installed nodes. The bridge uses HTTP on `127.0.0.1` or `localhost` with an explicit port, rejects redirects and submits once. When a `LoadImage` input names `contact-sheet.png` it uploads the connected PNG. It fetches the first PNG from a SaveImage or PreviewImage node, decodes it and records the SHA-256 digest. A local endpoint can be a mock. Retrieved images and their runs stay `verified: false`. Check `review.png` and the original job before reuse. A local timeout does not cancel a queued server job.
 
@@ -143,23 +152,23 @@ nodereel studio --port 4180
 
 ```bash
 # Start Local Studio
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel studio --port 4180
 
 # Validate & execute any template or .nodereel.json workflow
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ai-short-drama --dry-run
 
 # Repeat to inspect preview cache hits
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel cache stats
 
 # Run 2x2 parameter sweep, profile flamegraph, and export/verify portable .nodereel.zip pack
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack verify local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack verify local-delivery.nodereel.zip
 
 # Run CSV batch matrix fan-out
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### Deliver a real MP4 and ZIP
@@ -199,7 +208,7 @@ The first four templates have no demo steps. `ai-short-drama`, `ecommerce-batch-
 
 ## 12-Tool Stdio MCP Server (`nodereel mcp`)
 
-The [v0.5.0 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.5.0) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
+The [v0.6.0 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.0) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
 
 Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenClaw**:
 
@@ -211,7 +220,7 @@ Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenCl
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz",
         "nodereel",
         "mcp"
       ]

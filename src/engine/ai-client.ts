@@ -6,6 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { sha256Hex } from "./hash.js";
+import { DEFAULT_MODELS, assertModelNotDeprecated } from "../nodes/model-catalog.js";
 import type { AiClient, AiRequest, AiResponse } from "../types/graph.js";
 
 interface ImageDatum { url?: string; b64_json?: string; sha256?: string }
@@ -216,11 +217,15 @@ export class ByokAiClient implements AiClient {
   }
 
   async invoke(req: AiRequest): Promise<AiResponse | null> {
+    const requestedModel =
+      req.model || (typeof req.params.model === "string" ? req.params.model : "");
+    assertModelNotDeprecated(requestedModel);
+
     const provider = typeof req.params.provider === "string" ? req.params.provider : "openai";
     const endpoint = this.resolveEndpoint(provider);
     if (!endpoint) return null;
 
-    const model = req.model || "gpt-4.1-mini";
+    const model = requestedModel || DEFAULT_MODELS.text;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };

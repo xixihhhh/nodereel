@@ -25,6 +25,7 @@ import {
   type BatchVariant,
   type ComfyReport,
   type CacheStats,
+  MODEL_CATALOG_AS_OF,
   NODE_CATEGORIES,
   NODE_REGISTRY,
   type NodeDefinitionMetadata,
@@ -37,6 +38,8 @@ import {
   type ValidationResult,
   type WorkflowDocument,
   type WorkflowNode,
+  checkModelDeprecation,
+  getComfyWorkflowPreset,
   parseCsvRows,
   profileRun,
 } from "../../../src/browser-engine.js";
@@ -57,6 +60,7 @@ export interface InspectorPanelProps {
   selectedNodeRun?: NodeRunRecord;
   onUpdateNodeLabel: (nodeId: string, label: string) => void;
   onUpdateNodeParam: (nodeId: string, key: string, value: unknown) => void;
+  onUpdateNodeParams?: (nodeId: string, patch: Record<string, unknown>) => void;
   onRerunFromNode: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -82,7 +86,7 @@ export interface InspectorPanelProps {
   sweeps: SweepMatrixResult[];
   isRunningSweep: boolean;
   sweepProgress: { completed: number; total: number } | null;
-  onRunSweep: (config: SweepConfig) => void;
+  onRunSweep: (config: SweepConfig, dryRun?: boolean) => void;
   onExportPack: (sweep?: SweepConfig) => void;
 }
 
@@ -106,6 +110,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   selectedNodeRun,
   onUpdateNodeLabel,
   onUpdateNodeParam,
+  onUpdateNodeParams,
   onRerunFromNode,
   onDuplicateNode,
   onDeleteNode,
@@ -211,15 +216,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }
 
     if (schema.type === "select" && schema.options) {
+      const comfyPreset =
+        node.type === "comfyui.validate_and_run" && schema.key === "preset"
+          ? getComfyWorkflowPreset(String(rawVal ?? "default"))
+          : undefined;
       return (
         <div className="nr-field" key={schema.key}>
-          <span className="nr-field-label">{label}</span>
+          <span className="nr-field-label">
+            <span>{label}</span>
+            {comfyPreset && comfyPreset.id !== "default" && (
+              <span className="mono">{comfyPreset.resolution} · {comfyPreset.fps}fps</span>
+            )}
+          </span>
           <select
             className="nr-select"
-            style={{ maxWidth: "100%" }}
+            style={{ maxWidth: "100%", width: "100%" }}
             aria-label={label}
+            data-testid={`param-select-${node.id}-${schema.key}`}
             value={String(rawVal ?? "")}
-            onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              if (node.type === "comfyui.validate_and_run" && schema.key === "preset") {
+                const picked = getComfyWorkflowPreset(nextVal);
+                if (picked && onUpdateNodeParams) {
+                  onUpdateNodeParams(node.id, {
+                    preset: picked.id,
+                    workflow: structuredClone(picked.prompt),
+                  });
+                  return;
+                }
+              }
+              onUpdateNodeParam(node.id, schema.key, nextVal);
+            }}
           >
             {schema.options.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -227,6 +255,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </option>
             ))}
           </select>
+          {comfyPreset && comfyPreset.id !== "default" && (
+            <div className="nr-preset-meta" data-testid="comfy-preset-meta">
+              <span>{locale === "zh" ? comfyPreset.summaryZh : comfyPreset.summaryEn}</span>
+              <span className="mono">
+                {comfyPreset.resolution} · {comfyPreset.fps}fps{comfyPreset.nativeAudio ? (locale === "zh" ? " · 原生音画" : " · Native AV") : ""} · {comfyPreset.vramHint}
+              </span>
+            </div>
+          )}
         </div>
       );
     }
@@ -285,6 +321,82 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             placeholder={schema.placeholder}
             onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
           />
+        </div>
+      );
+    }
+
+    if (schema.type === "string" && schema.options && schema.options.length > 0) {
+      const strVal = String(rawVal ?? "");
+      const matchedPreset = schema.options.some((opt) => opt.value === strVal);
+      const datalistId = `nr-dl-${node.id}-${schema.key}`;
+      const deprecation = schema.key === "model" ? checkModelDeprecation(strVal) : null;
+      return (
+        <div className="nr-field" key={schema.key}>
+          <div className="nr-field-label">
+            <span>{label}</span>
+            {schema.key === "model" && (
+              <span className="mono" style={{ fontSize: 10, color: "#6ee7b7" }}>
+                {MODEL_CATALOG_AS_OF}
+              </span>
+            )}
+          </div>
+          <select
+            className="nr-select nr-model-preset-select"
+            aria-label={locale === "zh" ? `${label} 预设` : `${label} presets`}
+            data-testid={`param-preset-${node.id}-${schema.key}`}
+            value={matchedPreset ? strVal : "__custom__"}
+            onChange={(e) => {
+              if (e.target.value !== "__custom__") {
+                onUpdateNodeParam(node.id, schema.key, e.target.value);
+              }
+            }}
+          >
+            {schema.options.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {locale === "zh" ? opt.labelZh : opt.labelEn}
+              </option>
+            ))}
+            <option value="__custom__">
+              {t(locale, "modelCustomOption")}
+            </option>
+          </select>
+          <input
+            type="text"
+            aria-label={label}
+            list={datalistId}
+            data-testid={`param-input-${node.id}-${schema.key}`}
+            className="nr-input mono"
+            value={strVal}
+            placeholder={schema.placeholder}
+            onChange={(e) => onUpdateNodeParam(node.id, schema.key, e.target.value)}
+          />
+          <datalist id={datalistId}>
+            {schema.options.map((opt) => (
+              <option key={opt.value} value={opt.value} />
+            ))}
+          </datalist>
+          {deprecation && (
+            <div className="nr-model-warn" role="alert" data-testid="model-deprecation-warning">
+              <div className="nr-model-warn-head">
+                <AlertTriangle size={12} />
+                <span>{locale === "zh" ? deprecation.messageZh : deprecation.message}</span>
+              </div>
+              <div className="nr-model-warn-actions">
+                <span className="nr-model-warn-label">{t(locale, "modelMigrateTo")}:</span>
+                {deprecation.replacements.slice(0, 3).map((target) => (
+                  <button
+                    key={target}
+                    type="button"
+                    className="nr-btn nr-model-migrate-btn mono"
+                    data-testid={`migrate-model-${target.replace(/[^a-z0-9]+/gi, "-")}`}
+                    onClick={() => onUpdateNodeParam(node.id, schema.key, target)}
+                  >
+                    {target}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       );
     }
@@ -617,6 +729,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       ))}
                     </div>
                   )}
+                  {validation.issues.some((iss) => iss.code === "DEPRECATED_MODEL") && (
+                    <div className="nr-model-warn" role="alert" data-testid="workflow-deprecation-warnings">
+                      {validation.issues
+                        .filter((iss) => iss.code === "DEPRECATED_MODEL")
+                        .map((iss, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            className="nr-demo-step"
+                            onClick={() => iss.nodeId && onFocusNode(iss.nodeId)}
+                          >
+                            <strong>[{iss.code}]</strong>
+                            <span>{iss.message}</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="nr-section-card">
@@ -871,6 +1000,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <BatchSweepPanel
                 locale={locale}
                 workflow={workflow}
+                local={local}
+                hasDemoNodes={demos.length > 0}
                 axes={sweepAxes}
                 schedule={sweepSchedule}
                 onChangeAxes={onChangeSweepAxes}

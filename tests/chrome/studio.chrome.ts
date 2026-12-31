@@ -137,10 +137,77 @@ it("runs four real local deliveries, downloads the ZIPs and compares any two his
     await dialog.getByText("对比两次运行", { exact: true }).waitFor();
     await dialog.getByRole("button", { name: "关闭" }).click();
 
-    // Wave-7 E2E: 1440x900 & 390x844 bilingual verification of 2x2 Parameter Sweep,
-    // Flamegraph zoom/hover/CAS-hit highlight/SVG export, and .nodereel.zip pack download.
+    // Wave-8 E2E: verify 2026-12-31 model catalog presets (seedance-2.6, magi-2.5, muse-video-2, magi-2, ltx-2),
+    // free-form custom model ID, retired Sora-2 warning + one-click migration, ComfyUI LTX-2 / Wan 2.6+ presets,
+    // and parameter sweep across seedance-2.6 & meta/muse-video-2.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId("locale-toggle").click(); // back to EN
+    await select("comfyui-workflow-bridge");
+    await page.locator('[data-node-id="bridge"] .nr-node-header').click();
+    const comfyPresetSelect = page.getByTestId("param-select-bridge-preset");
+    await comfyPresetSelect.waitFor();
+    await comfyPresetSelect.selectOption("ltx-2-4k-50fps-av");
+    await page.getByTestId("comfy-preset-meta").waitFor();
+    expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("3840×2160");
+    expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("50fps");
+    await comfyPresetSelect.selectOption("wan-2.6-local");
+    expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("1280×720");
+
+    await template.selectOption("ai-short-drama");
+    await page.locator('[data-node-id="shot_video"] .nr-node-header').click();
+    const videoPresetSelect = page.getByTestId("param-preset-shot_video-model");
+    await videoPresetSelect.waitFor();
+    const videoOptionValues = await videoPresetSelect.locator("option").evaluateAll((opts) =>
+      opts.map((opt) => (opt as HTMLOptionElement).value)
+    );
+    expect(videoOptionValues).toContain("seedance-2.6");
+    expect(videoOptionValues).toContain("sand-ai/magi-2.5/text-to-video");
+    expect(videoOptionValues).toContain("meta/muse-video-2");
+    expect(videoOptionValues).toContain("sand-ai/magi-2/text-to-video");
+    expect(videoOptionValues).toContain("fal-ai/ltx-2/text-to-video/fast");
+
+    const videoModelInput = page.getByTestId("param-input-shot_video-model");
+    expect(await videoModelInput.inputValue()).toBe("seedance-2.6");
+    // Free-form custom Model ID input
+    await videoModelInput.fill("custom-studio/my-model-v9");
+    expect(await videoPresetSelect.inputValue()).toBe("__custom__");
+    // Retired Sora-2 warning + 1440/390 EN/ZH overflow check + one-click migration back to seedance-2.6
+    await videoModelInput.fill("sora-2");
+    const depWarn = page.getByTestId("model-deprecation-warning");
+    await depWarn.waitFor();
+    expect(await depWarn.innerText()).toContain("2026-09-24");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId("mobile-nav").getByRole("button").nth(2).click(); // Inspector tab on mobile
+    await depWarn.waitFor({ state: "visible" });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.getByTestId("locale-toggle").click(); // ZH at 390
+    expect(await depWarn.innerText()).toContain("2026-09-24");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await screenshot(page, "wave8-sora-guard-390-zh");
+    await page.getByTestId("locale-toggle").click(); // EN at 390
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId("migrate-model-seedance-2-6").click();
+    expect(await videoModelInput.inputValue()).toBe("seedance-2.6");
+    expect(await depWarn.count()).toBe(0);
+
+    // Run 3x2 parameter sweep with seedance-2.6, sand-ai/magi-2.5/text-to-video & meta/muse-video-2 on ai-short-drama
+    await page.getByTestId("tab-batch").click();
+    await page.getByTestId("batch-mode-sweep").waitFor();
+    expect(await page.getByTestId("sweep-axis-key-0").inputValue()).toBe("shot_video.model");
+    expect(await page.getByTestId("sweep-axis-values-0").inputValue()).toContain("seedance-2.6");
+    expect(await page.getByTestId("sweep-axis-values-0").inputValue()).toContain("meta/muse-video-2");
+    await page.getByTestId("sweep-axis-values-0").fill("seedance-2.6, sand-ai/magi-2.5/text-to-video, meta/muse-video-2");
+    await page.getByTestId("sweep-axis-values-0").blur();
+    expect(await page.getByTestId("sweep-combo-count").innerText()).toBe("3×2 = 6");
+    await page.getByTestId("run-sweep-btn").click();
+    await page.getByTestId("sweep-results-card").waitFor({ timeout: 90000 });
+    expect(await page.getByTestId("sweep-completed-count").innerText()).toBe("6/6");
+    expect(await page.getByTestId("sweep-reuse-script_gen").innerText()).toContain("1 run · 5 HIT");
+    await screenshot(page, "wave8-model-sweep-1440-en");
+
+    // Wave-7 E2E: 1440x900 & 390x844 bilingual verification of 2x2 Parameter Sweep,
+    // Flamegraph zoom/hover/CAS-hit highlight/SVG export, and .nodereel.zip pack download.
     await select("local-delivery");
     await page.getByTestId("tab-runs").click();
     await page.getByTestId("clear-cache-btn").click();

@@ -13,7 +13,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![安全审计](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.5.0](https://img.shields.io/badge/release-v0.5.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.5.0)
+[![Release v0.6.0](https://img.shields.io/badge/release-v0.6.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.0)
 [![MIT 协议](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -46,6 +46,7 @@ nodereel run podcast-chapter-cut --json
 nodereel run social-multi-aspect-pack --json
 nodereel run comfyui-workflow-bridge --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --dry-run --json
+nodereel run comfyui-workflow-bridge --comfy-preset ltx-2-4k-50fps-av --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --comfy-mode preflight --comfy-endpoint http://127.0.0.1:8188 --json
 nodereel pack validate examples/sample-node-pack --json
 nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --svg sweep.svg --json
@@ -62,7 +63,15 @@ nodereel pack verify local-delivery.nodereel.zip --json
 
 ### 核对 ComfyUI 工作流
 
-打开「ComfyUI 工作流」节点，点「导入 ComfyUI JSON」。[编辑器格式](https://docs.comfy.org/specs/workflow_json)可以预检，提交任务需要导出 API 格式。离线清单列出所需节点、模型和连接问题。通过 `--comfy-inventory object_info.json` 或节点编辑器填入保存的 `object_info` 核对本机库存。无法核对的模型会标为待确认。ZIP 核验只覆盖实际写出的文件。
+打开「ComfyUI 工作流」节点，可直接通过「本地架构预设」零配置切换默认参考图缩放、**`LTX-2 (4K 50fps Audio-Video Local)`** 与 **`Wan 2.6+ Local`** 预检模板，或点「导入 ComfyUI JSON」。[编辑器格式](https://docs.comfy.org/specs/workflow_json)可以预检，提交任务需要导出 API 格式。离线清单列出所需节点、模型和连接问题，并支持 `SaveImage`、`PreviewImage`、`SaveVideo` 与 `VHS_VideoCombine` 输出节点。通过 `--comfy-inventory object_info.json` 或节点编辑器填入保存的 `object_info` 核对本机库存。无法核对的模型会标为待确认。ZIP 核验只覆盖实际写出的文件。
+
+### 2026-12-31 一线模型目录与 Sora 退役拦截
+
+AI 节点内置集中声明式模型目录（`src/nodes/model-catalog.ts`，`asOf: "2026-12-31"`），提供精选预设的同时始终支持自由输入任意自定义模型 ID：
+- **视频生成（`video.generate`）**：默认 `seedance-2.6`，内置一线建议含 `seedance-2.6-flash`、`sand-ai/magi-2.5/text-to-video`（MAGI 系列首选：1080p 25fps 原生音画、4–30s、最高 70 多模态参考与提示词驱动视频编辑）、`meta/muse-video-2`（`$0.08/s` 720p 24fps 原生音画）、`sand-ai/magi-2/text-to-video`（482B MoE 1080p 原生音画）、`wan3.0-video`、`kling-4.5-preview`、`MiniMax-H3`、`fal-ai/veo3.1`、`fal-ai/vidu/q3/text-to-video`、`fal-ai/ltx-2/text-to-video/fast`。
+- **图像生成与编辑（`image.generate` / `image.edit`）**：默认 `gpt-image-2`，内置 `seedream-5-5`、`gemini-nano-banana-3`、`fal-ai/flux-2-pro`。
+- **文本 / 分镜 / 结构化 JSON / 视觉**：文本默认 `deepseek-v4-flash`（视觉默认 `gpt-5.4-mini`），内置 `gpt-5.4-mini`、`qwen3.5-flash`、`deepseek-v4-pro` 及 Ollama 本地 `qwen3.5:4b`。
+- **Sora 停服预检拦截**：显式使用 `sora-2` / `sora-2-pro` 的工作流在校验与检查器中会展示 2026-09-24 OpenAI Sora API 停服告警与一键迁移按钮（`seedance-2.6` / `sand-ai/magi-2.5/text-to-video` / `meta/muse-video-2` / `sand-ai/magi-2/text-to-video`），实时调用时由 `ByokAiClient` 阻断，同时保留全部历史老工作流 JSON 的正常加载与 dry-run 兼容。
 
 选择「核对本机清单」会请求 [ComfyUI 本地接口](https://docs.comfy.org/development/comfyui-server/comms_routes)。检查工作流并确认信任本机已安装的节点后，才选择「上传参考图并在本机运行」或 `--comfy-mode run`。只允许 `127.0.0.1` 或 `localhost` 的显式 HTTP 端口，不跟随重定向。若 `LoadImage` 引用了 `contact-sheet.png`，桥接节点会上传已连接的 PNG。每次运行只提交一次，回收 SaveImage 或 PreviewImage 的首张 PNG，并解码和记录 SHA-256。本机服务也可能是模拟服务，因此回收图片和所属运行始终保留 `verified: false`。请核对 `review.png` 和原始任务后再用。本机等待超时不会取消已提交任务。
 
@@ -139,27 +148,27 @@ brew install xixihhhh/tap/nodereel
 nodereel studio --port 4180
 ```
 
-### 免全局安装直接运行 v0.5.0 官方 Release 包（Node.js >= 20）
+### 免全局安装直接运行 v0.6.0 官方 Release 包（Node.js >= 20）
 
 ```bash
 # 启动本地工作台
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel studio --port 4180
 
 # 校验并运行内置模板或自定义 .nodereel.json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ai-short-drama --dry-run
 
 # 再次运行查看预览缓存命中
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel cache stats
 
 # 执行 2×2 参数扫描、导出火焰图 SVG 与打包/校验 .nodereel.zip
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel pack verify local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel pack verify local-delivery.nodereel.zip
 
 # 执行 CSV 批量矩阵裂变
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### 导出真实MP4和ZIP
@@ -209,7 +218,7 @@ nodereel run examples/local-delivery.nodereel.json --json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.5.0/nodereel-0.5.0.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.6.0/nodereel-0.6.0.tgz",
         "nodereel",
         "mcp"
       ]

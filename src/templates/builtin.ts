@@ -146,7 +146,7 @@ export const AI_SHORT_DRAMA_TEMPLATE: WorkflowDocument = {
       position: { x: 370, y: 240 },
       params: {
         provider: "openai",
-        model: "gpt-4.1",
+        model: "deepseek-v4-flash",
         shotCount: 4,
         tone: "neo-noir cinematic 35mm anamorphic",
       },
@@ -158,6 +158,7 @@ export const AI_SHORT_DRAMA_TEMPLATE: WorkflowDocument = {
       position: { x: 700, y: 80 },
       params: {
         provider: "openai",
+        model: "deepseek-v4-flash",
         style: "neo-noir 35mm anamorphic, rain bokeh, tungsten amber rim light",
         camera: "35mm T1.5 slow dolly-in",
       },
@@ -169,7 +170,7 @@ export const AI_SHORT_DRAMA_TEMPLATE: WorkflowDocument = {
       position: { x: 1020, y: 80 },
       params: {
         provider: "openai",
-        model: "gpt-image-1",
+        model: "gpt-image-2",
         aspect: "16:9",
         seed: 2049,
       },
@@ -181,7 +182,7 @@ export const AI_SHORT_DRAMA_TEMPLATE: WorkflowDocument = {
       position: { x: 1340, y: 80 },
       params: {
         provider: "openai",
-        model: "seedance-2.5",
+        model: "seedance-2.6",
         durationSec: 5,
         fps: 24,
         cameraMotion: "cinematic slow dolly-in",
@@ -307,7 +308,7 @@ export const ECOMMERCE_BATCH_ADS_TEMPLATE: WorkflowDocument = {
       position: { x: 700, y: 80 },
       params: {
         provider: "openai",
-        model: "gpt-4.1-mini",
+        model: "deepseek-v4-flash",
         schemaName: "ecommerce_ad_card",
         instruction: "Generate scroll-stopping hook, 3 product proof points, and CTA.",
       },
@@ -319,6 +320,7 @@ export const ECOMMERCE_BATCH_ADS_TEMPLATE: WorkflowDocument = {
       position: { x: 700, y: 310 },
       params: {
         provider: "openai",
+        model: "deepseek-v4-flash",
         style: "matte obsidian studio tabletop, dramatic rim light",
         camera: "85mm macro f/2.8 commercial packshot",
       },
@@ -328,7 +330,7 @@ export const ECOMMERCE_BATCH_ADS_TEMPLATE: WorkflowDocument = {
       type: "image.generate",
       label: "Product Hero Shot",
       position: { x: 1020, y: 310 },
-      params: { provider: "openai", model: "gpt-image-1", aspect: "1:1", seed: 77 },
+      params: { provider: "openai", model: "gpt-image-2", aspect: "1:1", seed: 77 },
     },
     {
       id: "brand_stamp",
@@ -510,7 +512,7 @@ export const MULTILINGUAL_DUB_BURNIN_TEMPLATE: WorkflowDocument = {
       position: { x: 990, y: 290 },
       params: {
         provider: "openai",
-        model: "gpt-4.1-mini",
+        model: "deepseek-v4-flash",
         system: "Translate and adapt video narration preserving timing rhythm and punchy creator phrasing.",
         temperature: 0.4,
       },
@@ -585,6 +587,7 @@ export const AB_THUMBNAIL_COVER_FACTORY_TEMPLATE: WorkflowDocument = {
       position: { x: 370, y: 90 },
       params: {
         provider: "openai",
+        model: "deepseek-v4-flash",
         style: "matte obsidian studio hardware aesthetic, vermilion accent LED, crisp rim light",
         camera: "28mm wide dramatic low angle",
       },
@@ -596,6 +599,7 @@ export const AB_THUMBNAIL_COVER_FACTORY_TEMPLATE: WorkflowDocument = {
       position: { x: 370, y: 370 },
       params: {
         provider: "openai",
+        model: "deepseek-v4-flash",
         style: "high-contrast golden hour creator desk, cobalt glass reflection, clean space for 3-word title",
         camera: "50mm portrait crisp bokeh",
       },
@@ -605,21 +609,21 @@ export const AB_THUMBNAIL_COVER_FACTORY_TEMPLATE: WorkflowDocument = {
       type: "image.generate",
       label: "Generate Cover A",
       position: { x: 690, y: 90 },
-      params: { provider: "openai", model: "gpt-image-1", aspect: "16:9", seed: 101 },
+      params: { provider: "openai", model: "gpt-image-2", aspect: "16:9", seed: 101 },
     },
     {
       id: "img_b",
       type: "image.generate",
       label: "Generate Cover B",
       position: { x: 690, y: 370 },
-      params: { provider: "openai", model: "gpt-image-1", aspect: "16:9", seed: 202 },
+      params: { provider: "openai", model: "gpt-image-2", aspect: "16:9", seed: 202 },
     },
     {
       id: "relight_a",
       type: "image.edit",
       label: "Relight & Pop Cover A",
       position: { x: 1010, y: 90 },
-      params: { provider: "openai", model: "gpt-image-1", editInstruction: "Boost subject rim separation and contrast", strength: 0.45 },
+      params: { provider: "openai", model: "gpt-image-2", editInstruction: "Boost subject rim separation and contrast", strength: 0.45 },
     },
     {
       id: "ab_grid",
@@ -633,7 +637,7 @@ export const AB_THUMBNAIL_COVER_FACTORY_TEMPLATE: WorkflowDocument = {
       type: "vision.analyze",
       label: "Vision Readability QA",
       position: { x: 1650, y: 110 },
-      params: { provider: "openai", model: "gpt-4.1-mini", focus: "focal subject, mobile legibility, contrast" },
+      params: { provider: "openai", model: "gpt-5.4-mini", focus: "focal subject, mobile legibility, contrast" },
     },
     {
       id: "thumblab_check",

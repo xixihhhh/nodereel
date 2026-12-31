@@ -38,10 +38,11 @@ import {
   suggestSweepAxes,
 } from "../engine/sweep.js";
 import { startMcpStdioServer } from "../mcp/server.js";
+import { getComfyWorkflowPreset } from "../engine/comfy-preflight.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 import { startStudioServer } from "../server/index.js";
 
-export const CLI_VERSION = "0.5.0";
+export const CLI_VERSION = "0.6.0";
 
 const HELP_TEXT = `NodeReel v${CLI_VERSION} — Local-First Multimodal Node Workflow OS
 
@@ -71,6 +72,7 @@ Run / Sweep / Profile Options:
   --svg <out.svg>           Write interactive SVG flamegraph to disk
   --out <file.nodereel.zip> Output path for nodereel pack export
   --asset <file>            Repeatable small sample asset file to embed in .nodereel.zip
+  --comfy-preset <id>       Use a built-in ComfyUI preset (default, ltx-2-4k-50fps-av, wan-2.6-local)
   --comfy-workflow <file>   Use a ComfyUI API graph or editor JSON in the bridge
   --comfy-inventory <file>  Compare against a saved object_info JSON offline
   --comfy-mode <mode>       offline (default), preflight or run
@@ -445,6 +447,11 @@ export async function runCli(argv: string[]): Promise<number> {
       process.stdout.write(
         `VALID: "${wf.name}" (${wf.nodes.length} nodes, ${wf.edges.length} wires, ${result.layers.length} topological layers)\n`
       );
+      for (const issue of result.issues) {
+        if (issue.severity === "warning") {
+          process.stderr.write(`  [WARNING] ${issue.code}: ${issue.message}\n`);
+        }
+      }
     } else {
       process.stderr.write(`INVALID: "${wf.name}"\n`);
       for (const issue of result.issues) {
@@ -464,9 +471,17 @@ export async function runCli(argv: string[]): Promise<number> {
     await workspace.init();
     try {
       const wf = loadWorkflowInput(workspace, target);
-      if (["comfy-workflow", "comfy-inventory", "comfy-endpoint", "comfy-mode"].some(k => k in flags)) {
+      if (["comfy-preset", "comfy-workflow", "comfy-inventory", "comfy-endpoint", "comfy-mode"].some(k => k in flags)) {
         const bridge = wf.nodes.find(node => node.type === "comfyui.validate_and_run");
         if (!bridge) throw new Error("Choose a workflow with a ComfyUI bridge.");
+        if ("comfy-preset" in flags) {
+          const presetVal = flags["comfy-preset"];
+          if (typeof presetVal !== "string" || !presetVal.trim()) throw new Error("Supply a value for --comfy-preset.");
+          const preset = getComfyWorkflowPreset(presetVal.trim());
+          if (!preset) throw new Error(`Unknown ComfyUI preset "${presetVal}". Choose default, ltx-2-4k-50fps-av, or wan-2.6-local.`);
+          bridge.params.preset = preset.id;
+          if (!("comfy-workflow" in flags)) bridge.params.workflow = structuredClone(preset.prompt);
+        }
         for (const [key, name] of [["comfy-workflow", "workflow"], ["comfy-inventory", "objectInfo"], ["comfy-endpoint", "endpoint"], ["comfy-mode", "mode"]] as const) {
           const value = flags[key];
           if (value === undefined) continue;

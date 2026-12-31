@@ -4,6 +4,18 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-31
+
+### Added
+- **2026-12-31 Declarative AI Model Catalog (`src/nodes/model-catalog.ts`)**: Centralized `MODEL_CATALOG` (`asOf: "2026-12-31"`) with `lifecycle` (`active` | `legacy` | `deprecated`) and `replacement` migration targets, exposed in Web Studio Inspector (curated preset dropdown + free-form custom Model ID input) and `GET /api/nodes`.
+- **Upgraded Default AI Models & Built-In Templates**:
+  - Video generation (`video.generate`): default upgraded to `seedance-2.6`, with curated presets `seedance-2.6`, `seedance-2.6-flash`, `sand-ai/magi-2.5/text-to-video` (MAGI top pick: 1080p 25fps native AV, 4–30s, up to 70 multimodal refs & prompt-driven editing), `meta/muse-video-2` (`$0.08/s` 720p 24fps native AV), `sand-ai/magi-2/text-to-video` (482B MoE 1080p native AV), `wan3.0-video`, `kling-4.5-preview`, `MiniMax-H3`, `fal-ai/veo3.1`, `fal-ai/vidu/q3/text-to-video`, and `fal-ai/ltx-2/text-to-video/fast`.
+  - Image generation/edit (`image.generate`, `image.edit`): default upgraded to `gpt-image-2`, with presets `seedream-5-5`, `gemini-nano-banana-3`, and `fal-ai/flux-2-pro`.
+  - Text/script/JSON/vision (`llm.prompt`, `llm.structured_json`, `llm.script_writer`, `prompt.expand`, `vision.analyze`): defaults upgraded to `deepseek-v4-flash` and `gpt-5.4-mini`, with presets `gpt-5.4-mini`, `qwen3.5-flash`, `deepseek-v4-pro`, and Ollama local `qwen3.5:4b`.
+- **Retired Sora API Interception (`sora-2` / `sora-2-pro`)**: Blocks live `ByokAiClient.invoke` / `invokeByok` execution with `DeprecatedModelError` citing the 2026-09-24 OpenAI Sora API shutdown and migration suggestions (`seedance-2.6`, `sand-ai/magi-2.5/text-to-video`, `meta/muse-video-2`, `sand-ai/magi-2/text-to-video`). Emits `DEPRECATED_MODEL` warnings in `validateWorkflow`, `preflightWorkflowModels` (`src/engine/pack-validator.ts`), `validateNodePack`, `verifyWorkflowPack`, and Web Studio Inspector (with one-click migration) while keeping legacy workflow JSONs loadable and dry-run compatible.
+- **ComfyUI Local Presets (`src/engine/comfy-preflight.ts`, `src/nodes/comfy-node.ts`)**: Added zero-config **`LTX-2 (4K 50fps Audio-Video Local)`** (`ltx-2-4k-50fps-av`) and **`Wan 2.6+ Local`** (`wan-2.6-local`) preflight presets plus `SaveVideo`/`VHS_VideoCombine` output node support and CLI `--comfy-preset`.
+- Refreshed offline PWA Service Worker cache key (`nodereel-pwa-v0.6.0-sw5-*`) while preserving `cache: 'reload'` and strict self-referencing canonicals.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

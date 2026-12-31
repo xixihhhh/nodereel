@@ -5,6 +5,12 @@
 
 import type { NodeDefinition, NodeExecutionContext, NodeExecutionOutput } from "../types/graph.js";
 import {
+  DEFAULT_MODELS,
+  assertModelNotDeprecated,
+  checkModelDeprecation,
+  getActiveModelOptions,
+} from "./model-catalog.js";
+import {
   buildMediaPreviewSvg,
   extractArtifactText,
   makeArtifact,
@@ -27,7 +33,10 @@ async function invokeByok(
   prompt: string,
   systemPrompt?: string
 ) {
-  if (ctx.dryRun || !ctx.aiClient) return null;
+  if (ctx.dryRun) return null;
+  const requestedModel = strParam(ctx.params, "model", "");
+  assertModelNotDeprecated(requestedModel);
+  if (!ctx.aiClient) return null;
   const provider = strParam(ctx.params, "provider", "openai");
   if (!ctx.aiClient.hasLiveCredentials(provider)) return null;
   const response = await ctx.aiClient.invoke({
@@ -35,7 +44,7 @@ async function invokeByok(
     cacheKey: ctx.cacheKey,
     onRemoteJob: ctx.onRemoteJob,
     signal: ctx.signal,
-    model: strParam(ctx.params, "model", ""),
+    model: requestedModel,
     prompt,
     systemPrompt,
     params: ctx.params,
@@ -60,6 +69,46 @@ const PROVIDER_PARAM = {
   ],
 };
 
+const TEXT_MODEL_PARAM = {
+  key: "model",
+  labelEn: "Model",
+  labelZh: "模型名",
+  type: "string" as const,
+  defaultValue: DEFAULT_MODELS.text,
+  options: getActiveModelOptions("text"),
+  placeholder: "deepseek-v4-flash or custom model ID",
+};
+
+const IMAGE_MODEL_PARAM = {
+  key: "model",
+  labelEn: "Model",
+  labelZh: "模型名",
+  type: "string" as const,
+  defaultValue: DEFAULT_MODELS.image,
+  options: getActiveModelOptions("image"),
+  placeholder: "gpt-image-2 or custom model ID",
+};
+
+const VIDEO_MODEL_PARAM = {
+  key: "model",
+  labelEn: "Video Model",
+  labelZh: "视频模型",
+  type: "string" as const,
+  defaultValue: DEFAULT_MODELS.video,
+  options: getActiveModelOptions("video"),
+  placeholder: "seedance-2.6 or custom model ID",
+};
+
+const VISION_MODEL_PARAM = {
+  key: "model",
+  labelEn: "Vision Model",
+  labelZh: "视觉模型",
+  type: "string" as const,
+  defaultValue: DEFAULT_MODELS.vision,
+  options: getActiveModelOptions("vision"),
+  placeholder: "gpt-5.4-mini or custom model ID",
+};
+
 export const AI_NODES: NodeDefinition[] = [
   // 15. llm.prompt
   {
@@ -76,7 +125,7 @@ export const AI_NODES: NodeDefinition[] = [
     outputs: [{ id: "text", labelEn: "Generated Text", labelZh: "生成文本", type: "text" }],
     params: [
       PROVIDER_PARAM,
-      { key: "model", labelEn: "Model", labelZh: "模型名", type: "string", defaultValue: "gpt-4.1-mini" },
+      TEXT_MODEL_PARAM,
       { key: "system", labelEn: "System Instruction", labelZh: "系统提示", type: "textarea", defaultValue: "You are a sharp multimodal video director and copywriter." },
       { key: "promptTemplate", labelEn: "Prompt Fallback", labelZh: "默认提示词", type: "textarea", defaultValue: "Write a punchy 15-second hook for the product." },
       { key: "temperature", labelEn: "Temperature", labelZh: "温度", type: "number", defaultValue: 0.7, min: 0, max: 2, step: 0.1 },
@@ -84,7 +133,7 @@ export const AI_NODES: NodeDefinition[] = [
     async execute(ctx): Promise<NodeExecutionOutput> {
       const prompt = extractArtifactText(ctx.inputs.prompt) || strParam(ctx.params, "promptTemplate", "Write a compelling creator hook.");
       const system = strParam(ctx.params, "system", "You are a multimodal video director.");
-      const model = strParam(ctx.params, "model", "gpt-4.1-mini");
+      const model = strParam(ctx.params, "model", DEFAULT_MODELS.text);
       const live = await invokeByok(ctx, "chat", prompt, system);
       const outputText =
         live?.text ??
@@ -127,14 +176,14 @@ export const AI_NODES: NodeDefinition[] = [
     outputs: [{ id: "json", labelEn: "Structured JSON", labelZh: "结构化数据", type: "json" }],
     params: [
       PROVIDER_PARAM,
-      { key: "model", labelEn: "Model", labelZh: "模型名", type: "string", defaultValue: "gpt-4.1-mini" },
+      TEXT_MODEL_PARAM,
       { key: "schemaName", labelEn: "Schema Name", labelZh: "Schema 名称", type: "string", defaultValue: "creative_brief" },
       { key: "instruction", labelEn: "Extraction Goal", labelZh: "抽取目标", type: "textarea", defaultValue: "Return title, hook, 3 visual beats, and call_to_action." },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const source = extractArtifactText(ctx.inputs.prompt) || strParam(ctx.params, "instruction", "Generate creative JSON");
       const schemaName = strParam(ctx.params, "schemaName", "creative_brief");
-      const model = strParam(ctx.params, "model", "gpt-4.1-mini");
+      const model = strParam(ctx.params, "model", DEFAULT_MODELS.text);
       const live = await invokeByok(ctx, "structured_json", source, `Output strict JSON for schema "${schemaName}".`);
       const jsonObj = live?.json ?? {
         schema: schemaName,
@@ -188,7 +237,7 @@ export const AI_NODES: NodeDefinition[] = [
     ],
     params: [
       PROVIDER_PARAM,
-      { key: "model", labelEn: "Model", labelZh: "模型名", type: "string", defaultValue: "gpt-4.1" },
+      TEXT_MODEL_PARAM,
       { key: "shotCount", labelEn: "Shot Count", labelZh: "镜头数量", type: "number", defaultValue: 4, min: 2, max: 12, step: 1 },
       { key: "tone", labelEn: "Visual Tone", labelZh: "风格基调", type: "string", defaultValue: "neo-noir cinematic 35mm anamorphic" },
     ],
@@ -279,7 +328,7 @@ export const AI_NODES: NodeDefinition[] = [
         { value: "openai", labelEn: "OpenAI-Compatible", labelZh: "OpenAI 兼容接口" },
         { value: "muxgate", labelEn: "MuxGate", labelZh: "MuxGate 网关" },
       ] },
-      { key: "model", labelEn: "Model", labelZh: "模型名", type: "string", defaultValue: "gpt-image-1" },
+      IMAGE_MODEL_PARAM,
       {
         key: "aspect",
         labelEn: "Aspect Ratio",
@@ -298,7 +347,7 @@ export const AI_NODES: NodeDefinition[] = [
       const prompt = extractArtifactText(ctx.inputs.prompt) || "Industrial matte studio product photograph with rim light";
       const aspect = strParam(ctx.params, "aspect", "16:9") as "16:9" | "9:16" | "1:1";
       const seed = numParam(ctx.params, "seed", 42);
-      const model = strParam(ctx.params, "model", "gpt-image-1");
+      const model = strParam(ctx.params, "model", DEFAULT_MODELS.image);
       if (!ctx.dryRun && (!ctx.artifactWriter || !ctx.mediaExecutor?.inspectSource)) {
         throw new Error("Open Local Studio to save generated images.");
       }
@@ -391,14 +440,14 @@ export const AI_NODES: NodeDefinition[] = [
     outputs: [{ id: "image", labelEn: "Edited Image", labelZh: "重绘成图", type: "image" }],
     params: [
       PROVIDER_PARAM,
-      { key: "model", labelEn: "Model", labelZh: "模型名", type: "string", defaultValue: "gpt-image-1" },
+      IMAGE_MODEL_PARAM,
       { key: "editInstruction", labelEn: "Default Edit Instruction", labelZh: "默认编辑指令", type: "textarea", defaultValue: "Enhance studio contrast, crisp rim lighting, clean dark backdrop" },
       { key: "strength", labelEn: "Denoise Strength", labelZh: "重绘强度", type: "number", defaultValue: 0.55, min: 0.05, max: 1, step: 0.05 },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const instruction = extractArtifactText(ctx.inputs.instruction) || strParam(ctx.params, "editInstruction", "Enhance studio contrast");
       const strength = numParam(ctx.params, "strength", 0.55);
-      const model = strParam(ctx.params, "model", "gpt-image-1");
+      const model = strParam(ctx.params, "model", DEFAULT_MODELS.image);
       const live = await invokeByok(ctx, "image_edit", instruction);
       const svgDataUrl = buildMediaPreviewSvg({
         title: "IMAGE EDIT",
@@ -448,22 +497,25 @@ export const AI_NODES: NodeDefinition[] = [
     outputs: [{ id: "video", labelEn: "Generated Clip", labelZh: "生成镜头视频", type: "video" }],
     params: [
       PROVIDER_PARAM,
-      { key: "model", labelEn: "Video Model", labelZh: "视频模型", type: "string", defaultValue: "seedance-2.5" },
-      { key: "durationSec", labelEn: "Duration (s)", labelZh: "时长(秒)", type: "number", defaultValue: 5, min: 2, max: 15, step: 1 },
-      { key: "fps", labelEn: "FPS", labelZh: "帧率", type: "number", defaultValue: 24, min: 12, max: 60, step: 6 },
+      VIDEO_MODEL_PARAM,
+      { key: "durationSec", labelEn: "Duration (s)", labelZh: "时长(秒)", type: "number", defaultValue: 5, min: 2, max: 30, step: 1 },
+      { key: "fps", labelEn: "FPS", labelZh: "帧率", type: "number", defaultValue: 24, min: 12, max: 60, step: 1 },
       { key: "cameraMotion", labelEn: "Camera Motion", labelZh: "镜头运动", type: "string", defaultValue: "cinematic slow dolly-in" },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
       const prompt = extractArtifactText(ctx.inputs.prompt) || strParam(ctx.params, "cameraMotion", "cinematic slow dolly-in");
       const durationSec = numParam(ctx.params, "durationSec", 5);
       const fps = numParam(ctx.params, "fps", 24);
-      const model = strParam(ctx.params, "model", "seedance-2.5");
+      const model = strParam(ctx.params, "model", DEFAULT_MODELS.video);
+      const deprecation = checkModelDeprecation(model);
       const live = await invokeByok(ctx, "video_generate", prompt);
       const svgDataUrl = buildMediaPreviewSvg({
         title: `AI VIDEO · ${model}`,
-        subtitle: `${durationSec}s @ ${fps}fps · ${prompt.slice(0, 26)}`,
-        accent: "#FF4D2E",
-        badge: `${durationSec}s ${fps}fps`,
+        subtitle: deprecation
+          ? `RETIRED (${deprecation.retiredAt}) -> ${deprecation.replacement}`
+          : `${durationSec}s @ ${fps}fps · ${prompt.slice(0, 26)}`,
+        accent: deprecation ? "#F59E0B" : "#FF4D2E",
+        badge: deprecation ? "DEPRECATED" : `${durationSec}s ${fps}fps`,
         seed: ctx.cacheKey,
         aspect: "16:9",
       });
@@ -482,16 +534,20 @@ export const AI_NODES: NodeDefinition[] = [
               height: 720,
               mediaUrl: live?.mediaUrl,
               live: Boolean(live?.live),
+              ...(deprecation ? { deprecatedModel: deprecation } : {}),
             },
             preview: {
               kind: "video",
-              summary: `${model} · ${durationSec}s @ ${fps}fps · 1280×720`,
+              summary: deprecation
+                ? `DEPRECATED ${model} (retired ${deprecation.retiredAt} · migrate to ${deprecation.replacement})`
+                : `${model} · ${durationSec}s @ ${fps}fps · 1280×720`,
               durationSec,
               fps,
               resolution: "1280×720",
-              badge: live?.live ? "LIVE VID" : `${durationSec}s CLIP`,
+              badge: deprecation ? "DEPRECATED" : live?.live ? "LIVE VID" : `${durationSec}s CLIP`,
               svgDataUrl,
             },
+            ...(deprecation ? { metadata: { deprecatedModel: deprecation } } : {}),
           }),
         },
         verified: !!live,
@@ -641,7 +697,7 @@ export const AI_NODES: NodeDefinition[] = [
     outputs: [{ id: "report", labelEn: "Vision JSON", labelZh: "视觉分析报告", type: "json" }],
     params: [
       PROVIDER_PARAM,
-      { key: "model", labelEn: "Vision Model", labelZh: "视觉模型", type: "string", defaultValue: "gpt-4.1-mini" },
+      VISION_MODEL_PARAM,
       { key: "focus", labelEn: "Analysis Focus", labelZh: "分析侧重", type: "string", defaultValue: "composition, focal subject, readability, lighting" },
     ],
     async execute(ctx): Promise<NodeExecutionOutput> {
@@ -693,6 +749,7 @@ export const AI_NODES: NodeDefinition[] = [
     outputs: [{ id: "prompt", labelEn: "Expanded Prompt", labelZh: "增强后提示词", type: "text" }],
     params: [
       PROVIDER_PARAM,
+      TEXT_MODEL_PARAM,
       { key: "style", labelEn: "Visual Style", labelZh: "画面风格", type: "string", defaultValue: "35mm cinematic, volumetric rim light, Kodak Portra contrast" },
       { key: "camera", labelEn: "Camera / Lens", labelZh: "镜头语言", type: "string", defaultValue: "50mm f/1.8 shallow depth of field" },
     ],

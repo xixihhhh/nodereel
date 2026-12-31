@@ -3,6 +3,13 @@ import { lstat, open } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import { Ajv } from "ajv";
+import type { WorkflowDocument } from "../types/graph.js";
+import {
+  MODEL_CATALOG_AS_OF,
+  type WorkflowModelFinding,
+  checkModelDeprecation,
+  inspectWorkflowModels,
+} from "../nodes/model-catalog.js";
 import { NODE_REGISTRY } from "../nodes/registry.js";
 
 interface PackNode {
@@ -29,6 +36,42 @@ export interface PackReport {
   checkedNodes: number;
   checkedFixtures: number;
   errors: string[];
+  warnings?: string[];
+}
+
+export interface WorkflowModelPreflightReport {
+  valid: boolean;
+  blocked: boolean;
+  asOf: typeof MODEL_CATALOG_AS_OF;
+  deprecatedModels: WorkflowModelFinding[];
+  legacyModels: WorkflowModelFinding[];
+  warnings: string[];
+  errors: string[];
+}
+
+/**
+ * Preflights a workflow document against the declarative 2026-12-31 AI model catalog.
+ * By default, retired models (such as `sora-2` / `sora-2-pro`) emit warnings while keeping
+ * historical workflow JSON loadable and dry-run compatible; pass `{ blockDeprecated: true }`
+ * to block live/production submission before execution.
+ */
+export function preflightWorkflowModels(
+  workflow: WorkflowDocument,
+  options: { blockDeprecated?: boolean } = {}
+): WorkflowModelPreflightReport {
+  const { deprecated, legacy } = inspectWorkflowModels(workflow);
+  const warnings = deprecated.map((item) => item.message);
+  const blocked = Boolean(options.blockDeprecated && deprecated.length > 0);
+  const errors = blocked ? [...warnings] : [];
+  return {
+    valid: !blocked,
+    blocked,
+    asOf: MODEL_CATALOG_AS_OF,
+    deprecatedModels: deprecated,
+    legacyModels: legacy,
+    warnings,
+    errors,
+  };
 }
 
 const limit = 256 * 1024;
@@ -103,6 +146,16 @@ export async function validateNodePack(directory: string): Promise<PackReport> {
     for (const node of manifest.nodes) {
       try { await checkContract(node, manifest.timeoutMs); }
       catch (error) { throw new Error(`${node.type}: ${(error as Error).message}`); }
+      for (const fixture of node.fixtures) {
+        for (const val of [...Object.values(fixture.inputs), ...Object.values(fixture.expected)]) {
+          const notice = checkModelDeprecation(val);
+          if (notice) {
+            report.warnings = report.warnings ?? [];
+            const msg = `${node.type}: ${notice.message}`;
+            if (!report.warnings.includes(msg)) report.warnings.push(msg);
+          }
+        }
+      }
       report.checkedNodes++;
       report.checkedFixtures += node.fixtures.length;
     }

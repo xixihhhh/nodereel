@@ -4,7 +4,35 @@
  */
 
 export * from "./types/graph.js";
-export { inspectComfyWorkflow, DEFAULT_COMFY_PROMPT, type ComfyReport, type ComfyPrompt } from "./engine/comfy-preflight.js";
+export {
+  COMFY_WORKFLOW_PRESETS,
+  DEFAULT_COMFY_PROMPT,
+  LTX2_4K_50FPS_AV_PROMPT,
+  WAN26_LOCAL_PROMPT,
+  getComfyWorkflowPreset,
+  inspectComfyWorkflow,
+  type ComfyPresetId,
+  type ComfyPrompt,
+  type ComfyReport,
+  type ComfyWorkflowPreset,
+} from "./engine/comfy-preflight.js";
+export {
+  DEFAULT_MODELS,
+  DeprecatedModelError,
+  MODEL_CATALOG,
+  MODEL_CATALOG_AS_OF,
+  assertModelNotDeprecated,
+  checkModelDeprecation,
+  findModelEntry,
+  getActiveModelOptions,
+  getModelCatalog,
+  inspectWorkflowModels,
+  type DeprecatedModelNotice,
+  type ModelCatalogEntry,
+  type ModelLifecycle,
+  type ModelModality,
+  type WorkflowModelFinding,
+} from "./nodes/model-catalog.js";
 export { compareRuns, type ArtifactSummary, type RunSide } from "./engine/run-diff.js";
 export { compareWorkflow, type WorkflowChange } from "./engine/snapshots.js";
 export { canonicalStringify, computeCasKey, sha256Bytes, sha256Hex } from "./engine/hash.js";

@@ -12,6 +12,8 @@ import { FlamegraphPanel } from "./FlamegraphPanel.js";
 export interface BatchSweepPanelProps {
   locale: Locale;
   workflow: WorkflowDocument;
+  local?: boolean;
+  hasDemoNodes?: boolean;
   axes: SweepAxis[];
   schedule: "parallel" | "serial";
   onChangeAxes: (axes: SweepAxis[]) => void;
@@ -19,7 +21,7 @@ export interface BatchSweepPanelProps {
   isRunning: boolean;
   progress: { completed: number; total: number } | null;
   sweeps: SweepMatrixResult[];
-  onRunSweep: (config: SweepConfig) => void;
+  onRunSweep: (config: SweepConfig, dryRun?: boolean) => void;
   onExportPack: (sweep?: SweepConfig) => void;
   onFocusNode: (nodeId: string) => void;
 }
@@ -44,6 +46,8 @@ function formatValuesText(values: unknown[]): string {
 export const BatchSweepPanel: React.FC<BatchSweepPanelProps> = ({
   locale,
   workflow,
+  local = false,
+  hasDemoNodes = false,
   axes,
   schedule,
   onChangeAxes,
@@ -57,6 +61,11 @@ export const BatchSweepPanel: React.FC<BatchSweepPanelProps> = ({
 }) => {
   const [selectedCellIdx, setSelectedCellIdx] = useState<number | null>(null);
   const [draftTexts, setDraftTexts] = useState<Record<number, string>>({});
+  const [previewSweep, setPreviewSweep] = useState<boolean>(hasDemoNodes);
+
+  React.useEffect(() => {
+    setPreviewSweep(hasDemoNodes);
+  }, [workflow.id, hasDemoNodes]);
 
   const combinationCount = useMemo(
     () =>
@@ -72,7 +81,7 @@ export const BatchSweepPanel: React.FC<BatchSweepPanelProps> = ({
   );
 
   const latestSweep = useMemo(
-    () => sweeps.find((s) => s.workflowId === workflow.id) ?? sweeps[0] ?? null,
+    () => sweeps.find((s) => s.workflowId === workflow.id) ?? null,
     [sweeps, workflow.id]
   );
 
@@ -207,6 +216,19 @@ export const BatchSweepPanel: React.FC<BatchSweepPanelProps> = ({
           </select>
         </div>
 
+        {local && hasDemoNodes && (
+          <label className="nr-switch-row" data-testid="sweep-dry-run-toggle">
+            <span style={{ fontSize: 11, color: "#CBD5E1" }}>
+              {t(locale, "sweepDryRunPreview")}
+            </span>
+            <input
+              type="checkbox"
+              checked={previewSweep}
+              onChange={(e) => setPreviewSweep(e.target.checked)}
+            />
+          </label>
+        )}
+
         <div className="nr-sweep-actions-row">
           <button
             type="button"
@@ -215,7 +237,7 @@ export const BatchSweepPanel: React.FC<BatchSweepPanelProps> = ({
             disabled={!canRun}
             onClick={() => {
               setSelectedCellIdx(null);
-              onRunSweep(currentSweepConfig);
+              onRunSweep(currentSweepConfig, local && hasDemoNodes ? previewSweep : undefined);
             }}
             data-testid="run-sweep-btn"
           >

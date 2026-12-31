@@ -34,5 +34,10 @@ export {
   type JsonRpcResponse,
   type McpToolDefinition,
 } from "./mcp/server.js";
-export { validateNodePack, type PackReport } from "./engine/pack-validator.js";
+export {
+  preflightWorkflowModels,
+  validateNodePack,
+  type PackReport,
+  type WorkflowModelPreflightReport,
+} from "./engine/pack-validator.js";
 export { CLI_VERSION, runCli } from "./cli/index.js";

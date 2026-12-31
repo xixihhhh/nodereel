@@ -51,6 +51,7 @@ import {
 import { profileRun, renderFlamegraphSvg } from "../engine/profiler.js";
 import { type SweepAxis, type SweepConfig, suggestSweepAxes } from "../engine/sweep.js";
 import { NODE_REGISTRY, listNodeMetadata } from "../nodes/registry.js";
+import { MODEL_CATALOG, MODEL_CATALOG_AS_OF } from "../nodes/model-catalog.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = resolve(__dirname, "../..");
@@ -272,7 +273,7 @@ export async function createStudioServer(
         sendJson(res, 200, {
           ok: true,
           name: "nodereel",
-          version: "0.5.0",
+          version: "0.6.0",
           mode: "local",
           ffmpegAvailable,
           workspaceDir: workspace.workspaceDir,
@@ -301,6 +302,8 @@ export async function createStudioServer(
           nodes: listNodeMetadata(),
           categories: NODE_CATEGORIES,
           portColors: PORT_COLORS,
+          modelCatalogAsOf: MODEL_CATALOG_AS_OF,
+          modelCatalog: MODEL_CATALOG,
         });
         return;
       }
@@ -754,7 +757,7 @@ export async function createStudioServer(
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           `<!doctype html><html><body style="background:#0B0D10;color:#E2E8F0;font-family:ui-monospace,monospace;padding:32px">` +
-            `<h2>NodeReel Local Studio API v0.5.0</h2>` +
+            `<h2>NodeReel Local Studio API v0.6.0</h2>` +
             `<p>API running at <code>/api/health</code>. Build studio web bundle into <code>docs/</code> to serve the canvas UI.</p>` +
             `</body></html>`
         );

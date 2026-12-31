@@ -276,7 +276,8 @@ export interface ValidationIssue {
     | "CYCLE_DETECTED"
     | "SELF_LOOP"
     | "EMPTY_WORKFLOW"
-    | "MISSING_REQUIRED_INPUT";
+    | "MISSING_REQUIRED_INPUT"
+    | "DEPRECATED_MODEL";
   message: string;
   nodeId?: string;
   edgeId?: string;

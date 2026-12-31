@@ -361,10 +361,10 @@ export function suggestSweepAxes(
       { key: "brand.text", label: "Watermark", values: ["NODEREEL", "STUDIO"] },
     ];
   }
-  if (workflow.id === "ai-short-drama" && byId.has("burn_captions") && byId.has("shot_manifest")) {
+  if (workflow.id === "ai-short-drama" && byId.has("shot_video") && byId.has("burn_captions")) {
     return [
+      { key: "shot_video.model", label: "Video Model", values: ["seedance-2.6", "meta/muse-video-2"] },
       { key: "burn_captions.stylePreset", label: "Caption Style", values: ["cinema_gold", "reels_bold"] },
-      { key: "shot_manifest.fps", label: "Timeline FPS", values: [24, 30] },
     ];
   }
   if (workflow.id === "ecommerce-batch-ads" && byId.has("brand_stamp") && byId.has("ctr_audit")) {

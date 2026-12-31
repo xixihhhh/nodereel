@@ -1913,3 +1913,75 @@ button.nr-demo-step:hover { border-color: #c08333; }
   max-height: 55dvh;
   overflow: auto;
 }
+
+/* 2026-12-31 Model Catalog Presets, Sora Deprecation Guard & ComfyUI Preset Strip */
+.nr-model-preset-select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.nr-preset-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.nr-model-warn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fde68a;
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.nr-model-warn-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.nr-model-warn-head svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #fbbf24;
+}
+
+.nr-model-warn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.nr-model-warn-label {
+  font-size: 10.5px;
+  color: #fcd34d;
+}
+
+.nr-model-migrate-btn {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 10px;
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.12);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

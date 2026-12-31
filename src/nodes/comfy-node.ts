@@ -1,5 +1,10 @@
 import type { ArtifactValue, NodeDefinition, NodeExecutionOutput } from "../types/graph.js";
-import { DEFAULT_COMFY_PROMPT, inspectComfyWorkflow } from "../engine/comfy-preflight.js";
+import {
+  COMFY_WORKFLOW_PRESETS,
+  DEFAULT_COMFY_PROMPT,
+  getComfyWorkflowPreset,
+  inspectComfyWorkflow,
+} from "../engine/comfy-preflight.js";
 import { makeArtifact, strParam } from "./helpers.js";
 
 export const COMFY_NODE: NodeDefinition = {
@@ -22,6 +27,9 @@ export const COMFY_NODE: NodeDefinition = {
       { value: "preflight", labelEn: "Check local server", labelZh: "核对本机清单" },
       { value: "run", labelEn: "Upload reference and run locally", labelZh: "上传参考图并在本机运行" },
     ] },
+    { key: "preset", labelEn: "Workflow Preset", labelZh: "本地架构预设", type: "select", defaultValue: "default", options:
+      COMFY_WORKFLOW_PRESETS.map((p) => ({ value: p.id, labelEn: p.labelEn, labelZh: p.labelZh })),
+    },
     { key: "workflow", labelEn: "ComfyUI workflow JSON", labelZh: "ComfyUI 工作流 JSON", type: "json", defaultValue: DEFAULT_COMFY_PROMPT },
     { key: "endpoint", labelEn: "Local address", labelZh: "本机地址", type: "string", defaultValue: "http://127.0.0.1:8188" },
     { key: "objectInfo", labelEn: "Optional offline object_info", labelZh: "可选离线节点清单 object_info", type: "json", defaultValue: "" },
@@ -30,7 +38,17 @@ export const COMFY_NODE: NodeDefinition = {
     const mode = ctx.dryRun ? "offline" : strParam(ctx.params, "mode", "offline");
     if (!["offline", "preflight", "run"].includes(mode)) throw new Error("Choose offline, preflight or run.");
     const endpoint = strParam(ctx.params, "endpoint", "http://127.0.0.1:8188");
-    const raw = ctx.inputs.workflow?.data ?? ctx.params.workflow ?? DEFAULT_COMFY_PROMPT;
+    const presetId = strParam(ctx.params, "preset", "default");
+    const preset = getComfyWorkflowPreset(presetId);
+    const usesDefaultWorkflow =
+      ctx.node.params.workflow === undefined ||
+      ctx.node.params.workflow === "" ||
+      JSON.stringify(ctx.params.workflow) === JSON.stringify(DEFAULT_COMFY_PROMPT);
+    const raw =
+      ctx.inputs.workflow?.data ??
+      (preset && preset.id !== "default" && usesDefaultWorkflow
+        ? preset.prompt
+        : ctx.params.workflow ?? preset?.prompt ?? DEFAULT_COMFY_PROMPT);
     if (mode !== "offline" && !ctx.comfyClient) throw new Error("Open local Studio to contact ComfyUI.");
     const inventory = mode === "offline" ? ctx.params.objectInfo : await ctx.comfyClient!.inventory(endpoint, ctx.signal);
     const { prompt, workflow, report } = inspectComfyWorkflow(raw, inventory);

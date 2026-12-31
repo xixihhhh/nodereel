@@ -60,7 +60,7 @@
       },
       "params": {
         "provider": "openai",
-        "model": "gpt-4.1",
+        "model": "deepseek-v4-flash",
         "shotCount": 4,
         "tone": "neo-noir cinematic 35mm anamorphic"
       }
@@ -75,6 +75,7 @@
       },
       "params": {
         "provider": "openai",
+        "model": "deepseek-v4-flash",
         "style": "neo-noir 35mm anamorphic, rain bokeh, tungsten amber rim light",
         "camera": "35mm T1.5 slow dolly-in"
       }
@@ -89,7 +90,7 @@
       },
       "params": {
         "provider": "openai",
-        "model": "gpt-image-1",
+        "model": "gpt-image-2",
         "aspect": "16:9",
         "seed": 2049
       }
@@ -104,7 +105,7 @@
       },
       "params": {
         "provider": "openai",
-        "model": "seedance-2.5",
+        "model": "seedance-2.6",
         "durationSec": 5,
         "fps": 24,
         "cameraMotion": "cinematic slow dolly-in"

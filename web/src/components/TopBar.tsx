@@ -75,7 +75,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="nr-topbar">
       <div className="nr-topbar-group">
-        <div className="nr-brand" title="NodeReel v0.5.0">
+        <div className="nr-brand" title="NodeReel v0.6.0">
           <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
             <rect width="32" height="32" rx="7" fill="#14171D" stroke="#2D3545" strokeWidth="1.2" />
             <path

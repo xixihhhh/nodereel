@@ -13,6 +13,7 @@ import {
   type WorkflowNode,
   canConnectPorts,
 } from "../types/graph.js";
+import { inspectWorkflowModels } from "../nodes/model-catalog.js";
 
 export interface CycleDetectionResult {
   hasCycle: boolean;
@@ -260,6 +261,17 @@ export function validateWorkflow(
         }
       }
     }
+  }
+
+  // Warn on retired/deprecated AI models (keeps historical workflow JSON loadable and dry-run compatible)
+  const modelAudit = inspectWorkflowModels(workflow);
+  for (const finding of modelAudit.deprecated) {
+    issues.push({
+      severity: "warning",
+      code: "DEPRECATED_MODEL",
+      nodeId: finding.nodeId,
+      message: finding.message,
+    });
   }
 
   const schedule = detectCyclesAndSchedule(workflow);

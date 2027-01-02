@@ -4,6 +4,13 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2027-01-02
+
+### Added
+- **Full MCP 2026 Tool Annotations (13/13 tools)**: Added `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) across all 13 NodeReel MCP tools (`prune_cache` marked `destructiveHint: true`, DAG execution tools marked `openWorldHint: true` and `idempotentHint: false`) and enforced explicit boolean-hint assertions in `tests/core/server-cli-mcp.test.ts`.
+- **Official Plugin Manifest & 512×512 Brand Icon**: Added `.claude-plugin/plugin.json` and `.claude-plugin/icon.png` (512×512 PNG), passing `claude plugin validate --strict .` with 0 `ICON_MISSING`.
+- Refreshed offline PWA Service Worker cache key (`nodereel-pwa-v0.7.1-sw7-*`).
+
 ## [0.7.0] - 2027-01-02
 
 ### Added

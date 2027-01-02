@@ -38,7 +38,7 @@ import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const MCP_SERVER_NAME = "nodereel";
-export const MCP_SERVER_VERSION = "0.7.0";
+export const MCP_SERVER_VERSION = "0.7.1";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -54,9 +54,18 @@ export interface JsonRpcResponse {
   error?: { code: number; message: string };
 }
 
+export interface McpToolAnnotations {
+  title: string;
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
+  openWorldHint: boolean;
+}
+
 export interface McpToolDefinition {
   name: string;
   description: string;
+  annotations: McpToolAnnotations;
   inputSchema: Record<string, unknown>;
 }
 
@@ -65,6 +74,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "list_nodes",
     description:
       "List all 46 NodeReel nodes with execution capabilities, typed input/output ports, parameter schemas, estimated USD cost, and optional category filter (input, ai, video, audio_image, data_flow, ecosystem, output).",
+    annotations: {
+      title: "List Workflow Nodes",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -76,6 +92,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "list_templates",
     description:
       "List all 9 built-in NodeReel workflow templates (Local Delivery, Podcast Chapter Cut, Social Multi-Aspect Pack, ComfyUI Workflow Bridge, AI Short-Drama, E-Commerce Batch Ads, Podcast-to-Vertical-Reels, Multilingual Dub & Burn-In, A/B Thumbnail & Cover Factory).",
+    annotations: {
+      title: "List Workflow Templates",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -87,6 +110,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "validate_workflow",
     description:
       "Validate a NodeReel workflow JSON (from inline object, file path, or templateId) for port type compatibility, missing ports, DAG cycles with exact cycle paths, and retired AI model preflight warnings (such as OpenAI Sora API shutdown).",
+    annotations: {
+      title: "Validate Workflow DAG",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -100,6 +130,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "run_workflow",
     description:
       "Execute a NodeReel workflow DAG with SHA-256 content-addressed caching (CAS), SQLite persistence, optional partial re-execution (`fromNodeId`), and dry-run fixture mode.",
+    annotations: {
+      title: "Run Workflow DAG",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -116,6 +153,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "run_batch_matrix",
     description:
       "Execute a CSV/JSON batch matrix fan-out (rows × variants) with shared CAS deduplication and resume-from-failure support.",
+    annotations: {
+      title: "Run Batch Matrix",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -135,6 +179,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "get_run_history",
     description:
       "Retrieve recent workflow execution runs from the local SQLite workspace database with cache hit/miss counts, latency, and USD cost saved.",
+    annotations: {
+      title: "Get Run History",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -147,6 +198,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "get_cache_stats",
     description:
       "Inspect SHA-256 Content-Addressed Storage (CAS) statistics: artifact count, bytes used, hit rate %, cumulative USD saved, and breakdown by node type.",
+    annotations: {
+      title: "Get CAS Cache Stats",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {},
@@ -156,6 +214,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "prune_cache",
     description:
       "Prune local CAS cache entries by age (`maxAgeDays`), LRU byte budget (`maxBytes`), or wipe all (`clearAll: true`).",
+    annotations: {
+      title: "Prune CAS Cache",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -169,6 +234,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "export_shot_manifest",
     description:
       "Run or inspect a workflow and emit a canonical `shot-manifest.json` v1.0 interoperable with xixihhhh/cutbridge, hotclip, and clipforge.",
+    annotations: {
+      title: "Export Shot Manifest",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -184,6 +256,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "export_fcpxml",
     description:
       "Compile a workflow timeline or shot-manifest v1.0 into DaVinci Resolve & Final Cut Pro compliant FCPXML v1.10.",
+    annotations: {
+      title: "Export FCPXML Timeline",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -200,6 +279,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "run_parameter_sweep",
     description:
       "Expand a multi-dimensional parameter grid (Cartesian product across node params or prompt vars), schedule parallel or serial DAG executions sharing SHA-256 CAS cache so common upstream nodes run once, and return structured matrix metrics + critical-path flamegraph profile.",
+    annotations: {
+      title: "Run Parameter Sweep",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -231,6 +317,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "export_workflow_pack",
     description:
       "Package a workflow DAG, optional parameter sweep config, optional nodereel.provenance.v1 lineage proof (`includeProvenance: true`), small sample assets, and SHA-256 checksums into a deterministic, path-traversal-safe .nodereel.zip pack and verify it.",
+    annotations: {
+      title: "Export Workflow Pack",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -262,6 +355,13 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "export_provenance_bundle",
     description:
       "Trace every artifact node through the workflow DAG and CAS run receipts to emit a deterministic, C2PA-compatible `nodereel.provenance.v1` JSON bundle (interoperable with CutBridge `verify-provenance`), including upstream SHA-256 inputs, AI model license tiers, synthetic audio/video flags, Douyin/TikTok/YouTube disclosure obligations, compliance status (green/amber/red), and cryptographic verification.",
+    annotations: {
+      title: "Export Provenance Bundle",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: "object",
       properties: {

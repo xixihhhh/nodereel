@@ -86,7 +86,7 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [health, setHealth] = useState<RuntimeHealthInfo>({
     mode: "browser",
-    version: "0.7.0",
+    version: "0.7.1",
     ffmpegAvailable: false,
   });
   const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({

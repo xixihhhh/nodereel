@@ -1,0 +1,20 @@
+{
+  "name": "nodereel",
+  "version": "0.7.1",
+  "description": "Local-first DAG media workflow engine with FFmpeg, SHA-256 CAS cache, cascading provenance & commercial compliance (nodereel.provenance.v1 / C2PA), parameter sweeps, portable .nodereel.zip packs, and 13 stdio MCP tools.",
+  "icon": "./.claude-plugin/icon.png",
+  "author": {
+    "name": "xixihhhh",
+    "url": "https://github.com/xixihhhh"
+  },
+  "homepage": "https://github.com/xixihhhh/nodereel",
+  "repository": "https://github.com/xixihhhh/nodereel",
+  "license": "MIT",
+  "skills": ["./skills/nodereel"],
+  "mcpServers": {
+    "nodereel": {
+      "command": "nodereel",
+      "args": ["mcp", "--workspace", ".nodereel-mcp"]
+    }
+  }
+}

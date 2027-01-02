@@ -277,7 +277,7 @@ export async function createStudioServer(
         sendJson(res, 200, {
           ok: true,
           name: "nodereel",
-          version: "0.7.0",
+          version: "0.7.1",
           mode: "local",
           ffmpegAvailable,
           workspaceDir: workspace.workspaceDir,
@@ -837,7 +837,7 @@ export async function createStudioServer(
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           `<!doctype html><html><body style="background:#0B0D10;color:#E2E8F0;font-family:ui-monospace,monospace;padding:32px">` +
-            `<h2>NodeReel Local Studio API v0.7.0</h2>` +
+            `<h2>NodeReel Local Studio API v0.7.1</h2>` +
             `<p>API running at <code>/api/health</code>. Build studio web bundle into <code>docs/</code> to serve the canvas UI.</p>` +
             `</body></html>`
         );

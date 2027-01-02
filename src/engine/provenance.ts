@@ -40,7 +40,7 @@ import { canonicalStringify, sha256Hex } from "./hash.js";
 
 export const PROVENANCE_SCHEMA = "nodereel.provenance.v1" as const;
 export const PROVENANCE_SCHEMA_VERSION = "1.0" as const;
-export const PROVENANCE_GENERATOR = "nodereel@0.7.0" as const;
+export const PROVENANCE_GENERATOR = "nodereel@0.7.1" as const;
 
 export type ComplianceStatus = "green" | "amber" | "red";
 export type DisclosureSeverity = "none" | "recommended" | "mandatory";
@@ -1164,7 +1164,7 @@ export function buildProvenanceBundle(options: BuildProvenanceOptions): Provenan
 
   const c2pa: C2paSemanticEnvelope = {
     specVersion: "2.1",
-    claimGenerator: `NodeReel/${PROVENANCE_GENERATOR.split("@")[1] ?? "0.7.0"}`,
+    claimGenerator: `NodeReel/${PROVENANCE_GENERATOR.split("@")[1] ?? "0.7.1"}`,
     digitalSourceType,
     actions,
     ingredients,

@@ -41,7 +41,7 @@ describe("Local Studio HTTP + SSE Server", () => {
       // 1. Health
       const health = await (await fetch(`${srv.url}/api/health`)).json() as Record<string, unknown>;
       expect(health.ok).toBe(true);
-      expect(health.version).toBe("0.7.0");
+      expect(health.version).toBe("0.7.1");
       expect(health.mode).toBe("local");
       expect(Number(health.nodeCount)).toBeGreaterThanOrEqual(46);
       expect(health.templateCount).toBe(9);
@@ -157,7 +157,7 @@ describe("Symlink-Safe CLI Execution", () => {
     symlinkSync(CLI_DIST, symlinkBin);
 
     const ver = await execFileAsync(process.execPath, [symlinkBin, "--version"]);
-    expect(ver.stdout.trim()).toBe("0.7.0");
+    expect(ver.stdout.trim()).toBe("0.7.1");
 
     const help = await execFileAsync(process.execPath, [symlinkBin, "--help"]);
     expect(help.stdout).toContain("nodereel studio");
@@ -289,13 +289,34 @@ describe("13-Tool Stdio MCP JSON-RPC 2.0 Server", () => {
       const init = await rpc("initialize", { protocolVersion: "2024-11-05" });
       expect((init.result as Record<string, unknown>).serverInfo).toEqual({
         name: "nodereel",
-        version: "0.7.0",
+        version: "0.7.1",
       });
 
       const list = await rpc("tools/list");
-      const tools = (list.result as { tools: Array<{ name: string }> }).tools;
+      const tools = (
+        list.result as {
+          tools: Array<{
+            name: string;
+            annotations?: {
+              title?: string;
+              readOnlyHint?: boolean;
+              destructiveHint?: boolean;
+              idempotentHint?: boolean;
+              openWorldHint?: boolean;
+            };
+          }>;
+        }
+      ).tools;
       expect(tools).toHaveLength(13);
       expect(tools.map((t) => t.name)).toEqual(NODEREEL_MCP_TOOLS.map((t) => t.name));
+      for (const tool of tools) {
+        expect(typeof tool.annotations?.title).toBe("string");
+        expect((tool.annotations?.title ?? "").length).toBeGreaterThan(0);
+        expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
+        expect(typeof tool.annotations?.destructiveHint).toBe("boolean");
+        expect(typeof tool.annotations?.idempotentHint).toBe("boolean");
+        expect(typeof tool.annotations?.openWorldHint).toBe("boolean");
+      }
 
       const callTool = async (name: string, args: Record<string, unknown> = {}) => {
         const res = await rpc("tools/call", { name, arguments: args });

@@ -49,7 +49,7 @@ import { getComfyWorkflowPreset } from "../engine/comfy-preflight.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 import { startStudioServer } from "../server/index.js";
 
-export const CLI_VERSION = "0.7.0";
+export const CLI_VERSION = "0.7.1";
 
 const HELP_TEXT = `NodeReel v${CLI_VERSION} — Local-First Multimodal Node Workflow OS
 

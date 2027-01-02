@@ -9,7 +9,7 @@
       "name": "nodereel",
       "source": "./skills",
       "description": "Run and inspect local media workflows with FFmpeg, DAG cascading provenance & commercial compliance (nodereel.provenance.v1 / C2PA), 2027-01 AI model catalog (LTX-2.5, Seedance 2.6, MAGI-2.5, HappyWan) & Sora retirement guard, LTX-2.5/LTX-2/Wan 2.6+ ComfyUI presets, parameter sweeps, flamegraphs, portable .nodereel.zip packs, and 13 MCP tools.",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "author": {
         "name": "xixihhhh"
       },

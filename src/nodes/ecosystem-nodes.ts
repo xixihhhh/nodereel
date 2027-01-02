@@ -272,7 +272,7 @@ export const ECOSYSTEM_NODES: NodeDefinition[] = [
         ],
         shots,
         metadata: {
-          generator: "nodereel@0.6.1",
+          generator: "nodereel@0.7.0",
           preview: ctx.dryRun,
           cacheKey: ctx.cacheKey,
           totalDurationSec: Number(cursor.toFixed(2)),

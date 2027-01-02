@@ -7,8 +7,10 @@
  *   nodereel sweep <workflow.json|templateId> [--grid axes.json] [--axis k=v1,v2] [--schedule parallel|serial] [--concurrency 4] [--dry-run] [--svg out.svg] [--workspace .nodereel] [--json]
  *   nodereel profile <workflow.json|templateId|runId> [--dry-run] [--svg out.svg] [--workspace .nodereel] [--json]
  *   nodereel pack validate <dir> [--json]
- *   nodereel pack export <workflow.json|templateId> [--out file.nodereel.zip] [--sweep axes.json] [--asset file] [--json]
+ *   nodereel pack export <workflow.json|templateId> [--out file.nodereel.zip] [--sweep axes.json] [--asset file] [--include-provenance] [--run <runId>] [--json]
  *   nodereel pack verify <file.nodereel.zip> [--json]
+ *   nodereel provenance <workflow.json|templateId|runId> [--run <runId>] [--dry-run] [--static] [--out provenance.json] [--workspace .nodereel] [--json]
+ *   nodereel provenance verify <provenance.json> [--workflow <wf|id>] [--artifact <key=file>] [--json]
  *   nodereel validate <workflow.json|templateId> [--json]
  *   nodereel nodes [--category <cat>] [--json]
  *   nodereel cache stats|prune [--all] [--max-age-days <n>] [--max-bytes <n>] [--workspace .nodereel] [--json]
@@ -23,6 +25,7 @@ import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BatchVariant, NodeCategoryId, WorkflowDocument } from "../types/graph.js";
 import { validateWorkflow } from "../engine/dag.js";
+import { sha256Hex } from "../engine/hash.js";
 import { NodeReelWorkspace } from "../engine/node-runtime.js";
 import {
   MAX_SINGLE_ASSET_BYTES,
@@ -31,6 +34,10 @@ import {
   verifyWorkflowPack,
 } from "../engine/pack-export.js";
 import { profileRun, renderFlamegraphSvg } from "../engine/profiler.js";
+import {
+  buildProvenanceBundle,
+  verifyProvenanceBundle,
+} from "../engine/provenance.js";
 import {
   type SweepAxis,
   type SweepConfig,
@@ -42,7 +49,7 @@ import { getComfyWorkflowPreset } from "../engine/comfy-preflight.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 import { startStudioServer } from "../server/index.js";
 
-export const CLI_VERSION = "0.6.1";
+export const CLI_VERSION = "0.7.0";
 
 const HELP_TEXT = `NodeReel v${CLI_VERSION} — Local-First Multimodal Node Workflow OS
 
@@ -51,28 +58,35 @@ Usage:
   nodereel run <workflow.json|id> [options]   Execute workflow DAG or CSV batch matrix
   nodereel sweep <workflow.json|id> [options] Run multi-dimensional parameter sweep with shared CAS
   nodereel profile <wf|id|runId> [options]    Profile DAG execution, critical path & SVG flamegraph
+  nodereel provenance <wf|id|runId> [options] Export nodereel.provenance.v1 DAG lineage & compliance JSON
+  nodereel provenance verify <file.json>      Verify provenance SHA-256 seal, AI license claims & artifacts
   nodereel validate <workflow.json|id>        Validate port types and detect graph cycles
   nodereel pack validate <dir> [--json]       Check a declarative node pack and its fixtures
   nodereel pack export <wf|id> [options]      Export self-contained .nodereel.zip workflow pack
-  nodereel pack verify <file.nodereel.zip>    Verify SHA-256 checksums, safety & DAG of a pack
+  nodereel pack verify <file.nodereel.zip>    Verify SHA-256 checksums, provenance, safety & DAG of a pack
   nodereel nodes [--category <cat>] [--json]  List 46 nodes and execution capabilities
   nodereel cache stats [--json]               Inspect SHA-256 CAS cache analytics & $ saved
   nodereel cache prune [--all|--max-age-days N|--max-bytes N]
   nodereel templates [--export <id> <out>]    List or export 9 example workflows
-  nodereel mcp [--workspace .nodereel]        Start 12-tool stdio MCP JSON-RPC 2.0 server
+  nodereel mcp [--workspace .nodereel]        Start 13-tool stdio MCP JSON-RPC 2.0 server
   nodereel --version                          Print version (${CLI_VERSION})
   nodereel --help                             Show this help message
 
-Run / Sweep / Profile Options:
+Run / Sweep / Profile / Pack / Provenance Options:
   --batch <rows.csv>        Run CSV batch matrix fan-out
   --variants <file.json>    Optional JSON array of variant overrides
   --grid <axes.json>        JSON file or inline JSON defining sweep axes or SweepConfig
   --axis <k=v1,v2,...>      Repeatable sweep axis shorthand (e.g. --axis trim.endSec=0.6,1.0)
   --schedule <mode>         Sweep scheduling: parallel (default) or serial
   --svg <out.svg>           Write interactive SVG flamegraph to disk
-  --out <file.nodereel.zip> Output path for nodereel pack export
+  --out <file>              Output path for pack export (.nodereel.zip) or provenance (.json)
   --asset <file>            Repeatable small sample asset file to embed in .nodereel.zip
-  --comfy-preset <id>       Use a built-in ComfyUI preset (default, ltx-2-4k-50fps-av, wan-2.6-local)
+  --include-provenance      Embed deterministic nodereel.provenance.v1 (provenance.json) in .nodereel.zip
+  --run <runId>             Bind provenance or pack export to a persisted SQLite run ID
+  --static                  Compute static DAG provenance without executing nodes
+  --workflow <wf|id>        Verify provenance against a specific workflow JSON or template ID
+  --artifact <k=file>       Repeatable artifact byte check (e.g. --artifact save=master.mp4)
+  --comfy-preset <id>       Use a built-in ComfyUI preset (default, ltx-2.5-multi-shot-av, ltx-2-4k-50fps-av, wan-2.6-local)
   --comfy-workflow <file>   Use a ComfyUI API graph or editor JSON in the bridge
   --comfy-inventory <file>  Compare against a saved object_info JSON offline
   --comfy-mode <mode>       offline (default), preflight or run
@@ -170,6 +184,111 @@ export async function runCli(argv: string[]): Promise<number> {
   const workspaceDir = typeof flags.workspace === "string" ? flags.workspace : ".nodereel";
   const asJson = Boolean(flags.json);
 
+  if (cmd === "provenance") {
+    const sub = positional[1];
+    if (sub === "verify") {
+      const target = positional[2];
+      if (!target) {
+        process.stderr.write(
+          "Usage: nodereel provenance verify <provenance.json> [--workflow <wf|id>] [--artifact <key=file>] [--json]\n"
+        );
+        return 1;
+      }
+      const rawText = readFileSync(resolve(target), "utf8");
+      let wf: WorkflowDocument | undefined;
+      if (typeof flags.workflow === "string") {
+        const ws = new NodeReelWorkspace(workspaceDir);
+        wf = loadWorkflowInput(ws, flags.workflow);
+      }
+      const artifactHashes: Record<string, string> = {};
+      for (const spec of multiFlags.artifact ?? []) {
+        const eq = spec.indexOf("=");
+        if (eq <= 0) {
+          throw new Error(`Invalid --artifact "${spec}". Expected key=filePath.`);
+        }
+        const key = spec.slice(0, eq).trim();
+        const filePath = resolve(spec.slice(eq + 1).trim());
+        artifactHashes[key] = sha256Hex(new Uint8Array(readFileSync(filePath)));
+      }
+      const report = verifyProvenanceBundle(rawText, {
+        workflow: wf,
+        artifactHashes: Object.keys(artifactHashes).length > 0 ? artifactHashes : undefined,
+      });
+      if (asJson) {
+        process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+      } else if (report.valid) {
+        process.stdout.write(
+          `VALID PROVENANCE: ${report.schema} · compliance=${String(report.complianceStatus).toUpperCase()} · ` +
+            `${report.checkedArtifacts} artifacts · ${report.checkedAiNodes} AI nodes · sha256=${report.bundleSha256.slice(0, 16)}\n`
+        );
+      } else {
+        process.stderr.write(`INVALID PROVENANCE:\n  ${report.errors.join("\n  ")}\n`);
+      }
+      return report.valid ? 0 : 1;
+    }
+
+    const target = positional[1];
+    if (!target) {
+      process.stderr.write(
+        "Usage: nodereel provenance <workflow.json|templateId|runId> [--run <runId>] [--dry-run] [--static] [--out provenance.json] [--workspace .nodereel] [--json]\n"
+      );
+      return 1;
+    }
+    const workspace = new NodeReelWorkspace(workspaceDir);
+    await workspace.init();
+    try {
+      let run =
+        typeof flags.run === "string"
+          ? workspace.sqlite.getRun(flags.run)
+          : workspace.sqlite.getRun(target);
+      let wf: WorkflowDocument | undefined;
+      if (run) {
+        wf =
+          run.snapshot?.workflow ??
+          workspace.sqlite.getWorkflow(run.workflowId) ??
+          workspace.getTemplate(run.workflowId);
+      }
+      if (!wf) {
+        wf = loadWorkflowInput(workspace, target);
+      }
+      if (!run && !flags.static) {
+        const dryRun = flags["dry-run"] !== undefined ? Boolean(flags["dry-run"]) : false;
+        const maxConcurrency =
+          typeof flags.concurrency === "string" ? Math.max(1, Number(flags.concurrency) || 4) : 4;
+        run = await workspace.runWorkflow(wf, { dryRun, maxConcurrency });
+      }
+      const bundle = buildProvenanceBundle({ workflow: wf, run: run ?? undefined });
+      const verification = verifyProvenanceBundle(bundle, {
+        workflow: wf,
+        run: run ?? undefined,
+      });
+      if (!verification.valid) {
+        process.stderr.write(`PROVENANCE SELF-CHECK FAILED: ${verification.errors.join("; ")}\n`);
+        return 1;
+      }
+      let outPath: string | undefined;
+      if (typeof flags.out === "string") {
+        outPath = resolve(flags.out);
+        writeFileSync(outPath, `${JSON.stringify(bundle, null, 2)}\n`, "utf8");
+      }
+      if (asJson) {
+        process.stdout.write(`${JSON.stringify(bundle, null, 2)}\n`);
+      } else {
+        process.stdout.write(
+          `PROVENANCE (${bundle.schema}) · ${bundle.workflow.name} (${bundle.workflow.id})\n` +
+            `  Compliance : ${bundle.compliance.status.toUpperCase()} (${bundle.compliance.licenseTiers.join(", ")})\n` +
+            `  Synthetic  : video=${bundle.summary.containsSyntheticVideo} audio=${bundle.summary.containsSyntheticAudio} image=${bundle.summary.containsSyntheticImage}\n` +
+            `  Disclosure : Douyin=${bundle.platformDisclosures.douyin.required ? "REQUIRED" : "none"} · TikTok=${bundle.platformDisclosures.tiktok.required ? "REQUIRED" : "none"} · YouTube=${bundle.platformDisclosures.youtube.required ? "REQUIRED" : "none"}\n` +
+            `  Bundle SHA : ${bundle.integrity.bundleSha256}\n`
+        );
+        if (outPath) process.stdout.write(`  Written -> ${outPath}\n`);
+      }
+      return 0;
+    } finally {
+      workspace.close();
+    }
+  }
+
   if (cmd === "pack") {
     const sub = positional[1];
     if (sub === "validate") {
@@ -188,10 +307,18 @@ export async function runCli(argv: string[]): Promise<number> {
     if (sub === "export") {
       const target = positional[2];
       if (!target) {
-        process.stderr.write("Usage: nodereel pack export <workflow.json|templateId> [--out file.nodereel.zip] [--sweep axes.json] [--asset file] [--json]\n");
+        process.stderr.write("Usage: nodereel pack export <workflow.json|templateId> [--out file.nodereel.zip] [--sweep axes.json] [--asset file] [--include-provenance] [--run <runId>] [--json]\n");
         return 1;
       }
       const workspace = new NodeReelWorkspace(workspaceDir);
+      const includeProvenance = Boolean(flags["include-provenance"] || flags.provenance);
+      let boundRun = undefined;
+      if (typeof flags.run === "string") {
+        await workspace.init();
+        boundRun = workspace.sqlite.getRun(flags.run) ?? undefined;
+        workspace.close();
+        if (!boundRun) throw new Error(`Run "${flags.run}" not found in workspace.`);
+      }
       const wf = loadWorkflowInput(workspace, target);
       const sweepArg = typeof flags.sweep === "string" ? flags.sweep : typeof flags.grid === "string" ? flags.grid : undefined;
       const sweep = sweepArg ? loadSweepConfigInput(sweepArg) : undefined;
@@ -216,6 +343,8 @@ export async function runCli(argv: string[]): Promise<number> {
         sweep,
         assets: assets.length > 0 ? assets : undefined,
         includeDefaultSamples: true,
+        includeProvenance,
+        run: boundRun,
       });
       const outPath = resolve(typeof flags.out === "string" ? flags.out : positional[3] ?? exported.filename);
       writeFileSync(outPath, exported.zipBytes);
@@ -225,13 +354,20 @@ export async function runCli(argv: string[]): Promise<number> {
         packSha256: exported.packSha256,
         byteSize: exported.byteSize,
         entryCount: exported.entryCount,
+        hasProvenance: Boolean(exported.provenance),
+        ...(exported.provenance
+          ? {
+              provenanceSha256: exported.manifest.provenanceSha256,
+              complianceStatus: exported.provenance.compliance.status,
+            }
+          : {}),
         manifest: exported.manifest,
       };
       if (asJson) {
         process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
       } else {
         process.stdout.write(
-          `EXPORTED: ${outPath} (${exported.byteSize} bytes · ${exported.entryCount} entries)\n` +
+          `EXPORTED: ${outPath} (${exported.byteSize} bytes · ${exported.entryCount} entries${exported.provenance ? ` · provenance=${exported.provenance.compliance.status}` : ""})\n` +
             `  SHA-256: ${exported.packSha256}\n`
         );
       }
@@ -254,6 +390,14 @@ export async function runCli(argv: string[]): Promise<number> {
         workflowName: report.workflow?.name,
         hasSweep: Boolean(report.sweep),
         sweepAxes: report.sweep?.axes.length ?? 0,
+        hasProvenance: Boolean(report.provenance),
+        ...(report.provenance
+          ? {
+              provenanceValid: report.provenanceVerification?.valid ?? false,
+              complianceStatus: report.provenance.compliance.status,
+              provenanceVerification: report.provenanceVerification,
+            }
+          : {}),
         assetCount: report.assets.length,
         assets: report.assets.map((a) => ({ path: a.path, byteSize: a.byteSize, sha256: a.sha256, mimeType: a.mimeType })),
         manifest: report.manifest,
@@ -264,7 +408,7 @@ export async function runCli(argv: string[]): Promise<number> {
         process.stdout.write(`${JSON.stringify(printable, null, 2)}\n`);
       } else if (report.valid) {
         process.stdout.write(
-          `VALID PACK: ${report.workflow?.name} (${report.workflow?.id}) · ${report.manifest?.entries.length ?? 0} entries · sha256=${report.packSha256.slice(0, 16)}\n`
+          `VALID PACK: ${report.workflow?.name} (${report.workflow?.id}) · ${report.manifest?.entries.length ?? 0} entries${report.provenance ? ` · provenance=${report.provenance.compliance.status}` : ""} · sha256=${report.packSha256.slice(0, 16)}\n`
         );
       } else {
         process.stderr.write(`INVALID PACK:\n  ${report.errors.join("\n  ")}\n`);
@@ -478,7 +622,7 @@ export async function runCli(argv: string[]): Promise<number> {
           const presetVal = flags["comfy-preset"];
           if (typeof presetVal !== "string" || !presetVal.trim()) throw new Error("Supply a value for --comfy-preset.");
           const preset = getComfyWorkflowPreset(presetVal.trim());
-          if (!preset) throw new Error(`Unknown ComfyUI preset "${presetVal}". Choose default, ltx-2-4k-50fps-av, or wan-2.6-local.`);
+          if (!preset) throw new Error(`Unknown ComfyUI preset "${presetVal}". Choose default, ltx-2.5-multi-shot-av, ltx-2-4k-50fps-av, or wan-2.6-local.`);
           bridge.params.preset = preset.id;
           if (!("comfy-workflow" in flags)) bridge.params.workflow = structuredClone(preset.prompt);
         }

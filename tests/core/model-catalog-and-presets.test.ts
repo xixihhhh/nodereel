@@ -49,10 +49,10 @@ afterEach(() => {
   }
 });
 
-describe("2026-12-31 Declarative AI Model Catalog & Node Defaults", () => {
-  it("declares asOf 2026-12-31 with lifecycle, replacement metadata and full frontline presets", () => {
-    expect(MODEL_CATALOG_AS_OF).toBe("2026-12-31");
-    expect(MODEL_CATALOG.every((m) => m.asOf === "2026-12-31")).toBe(true);
+describe("2027-01-02 Declarative AI Model Catalog & Node Defaults", () => {
+  it("declares asOf 2027-01-02 with lifecycle, licenseTier, replacement metadata and full frontline presets", () => {
+    expect(MODEL_CATALOG_AS_OF).toBe("2027-01-02");
+    expect(MODEL_CATALOG.every((m) => m.asOf === "2027-01-02")).toBe(true);
     expect(MODEL_CATALOG.every((m) => ["active", "legacy", "deprecated"].includes(m.lifecycle))).toBe(true);
 
     // Defaults upgraded across video, image, and text/script/JSON
@@ -68,6 +68,8 @@ describe("2026-12-31 Declarative AI Model Catalog & Node Defaults", () => {
       "seedance-2.6-flash",
       "sand-ai/magi-2.5/text-to-video",
       "alibaba/happywan",
+      "fal-ai/ltx-2.5/text-to-video/fast",
+      "fal-ai/ltx-2.5/text-to-video/pro",
       "meta/muse-video-2",
       "sand-ai/magi-2/text-to-video",
       "wan3.0-video",
@@ -94,7 +96,7 @@ describe("2026-12-31 Declarative AI Model Catalog & Node Defaults", () => {
       modality: "video",
       provider: "alibaba",
       lifecycle: "active",
-      asOf: "2026-12-31",
+      asOf: "2027-01-02",
       aliases: ["happywan", "happywan-prime", "alibaba/happy-wan/text-to-video"],
     });
     expect(happywan?.summaryEn).toContain("45s");
@@ -372,6 +374,7 @@ describe("ComfyUI Local Presets: LTX-2 (4K 50fps Audio-Video Local) & Wan 2.6+ L
   it("provides zero-config LTX-2 4K 50fps AV and Wan 2.6+ Local preflight templates with exact inventory checks", async () => {
     expect(COMFY_WORKFLOW_PRESETS.map((p) => p.id)).toEqual([
       "default",
+      "ltx-2.5-multi-shot-av",
       "ltx-2-4k-50fps-av",
       "wan-2.6-local",
     ]);

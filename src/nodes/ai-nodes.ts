@@ -8,7 +8,9 @@ import {
   DEFAULT_MODELS,
   assertModelNotDeprecated,
   checkModelDeprecation,
+  findModelEntry,
   getActiveModelOptions,
+  resolveModelLicenseTier,
 } from "./model-catalog.js";
 import {
   buildMediaPreviewSvg,
@@ -507,6 +509,12 @@ export const AI_NODES: NodeDefinition[] = [
       const durationSec = numParam(ctx.params, "durationSec", 5);
       const fps = numParam(ctx.params, "fps", 24);
       const model = strParam(ctx.params, "model", DEFAULT_MODELS.video);
+      const catalogEntry = findModelEntry(model);
+      const licenseTier = resolveModelLicenseTier(model);
+      const nativeAudio = Boolean(catalogEntry?.capabilities?.includes("native-audio"));
+      const is1440p = Boolean(catalogEntry?.capabilities?.includes("1440p"));
+      const width = is1440p ? 2560 : 1280;
+      const height = is1440p ? 1440 : 720;
       const deprecation = checkModelDeprecation(model);
       const live = await invokeByok(ctx, "video_generate", prompt);
       const svgDataUrl = buildMediaPreviewSvg({
@@ -527,11 +535,15 @@ export const AI_NODES: NodeDefinition[] = [
             byteSize: Math.round(durationSec * 620_000),
             data: {
               model,
+              canonicalModelId: catalogEntry?.id ?? model,
+              provider: catalogEntry?.provider ?? strParam(ctx.params, "provider", "openai"),
+              licenseTier,
+              nativeAudio,
               prompt,
               durationSec,
               fps,
-              width: 1280,
-              height: 720,
+              width,
+              height,
               mediaUrl: live?.mediaUrl,
               live: Boolean(live?.live),
               ...(deprecation ? { deprecatedModel: deprecation } : {}),
@@ -540,14 +552,20 @@ export const AI_NODES: NodeDefinition[] = [
               kind: "video",
               summary: deprecation
                 ? `DEPRECATED ${model} (retired ${deprecation.retiredAt} · migrate to ${deprecation.replacement})`
-                : `${model} · ${durationSec}s @ ${fps}fps · 1280×720`,
+                : `${model} · ${durationSec}s @ ${fps}fps · ${width}×${height}`,
               durationSec,
               fps,
-              resolution: "1280×720",
+              resolution: `${width}×${height}`,
               badge: deprecation ? "DEPRECATED" : live?.live ? "LIVE VID" : `${durationSec}s CLIP`,
               svgDataUrl,
             },
-            ...(deprecation ? { metadata: { deprecatedModel: deprecation } } : {}),
+            metadata: {
+              model,
+              canonicalModelId: catalogEntry?.id ?? model,
+              licenseTier,
+              nativeAudio,
+              ...(deprecation ? { deprecatedModel: deprecation } : {}),
+            },
           }),
         },
         verified: !!live,

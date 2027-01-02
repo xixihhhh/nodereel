@@ -16,15 +16,21 @@
  *     unlisted rogue files, and zip bombs.
  */
 
-import type { NodeDefinition, WorkflowDocument } from "../types/graph.js";
+import type { NodeDefinition, RunRecord, WorkflowDocument } from "../types/graph.js";
 import { validateWorkflow } from "./dag.js";
 import { canonicalStringify, sha256Hex } from "./hash.js";
+import {
+  type ProvenanceBundleV1,
+  type ProvenanceVerificationResult,
+  buildProvenanceBundle,
+  verifyProvenanceBundle,
+} from "./provenance.js";
 import { type SweepConfig, expandParameterGrid } from "./sweep.js";
 import { NODE_REGISTRY } from "../nodes/registry.js";
 
 export const PACK_FORMAT = "nodereel-workflow-pack";
 export const PACK_SCHEMA_VERSION = "1.0";
-export const PACK_GENERATOR = "nodereel@0.6.1";
+export const PACK_GENERATOR = "nodereel@0.7.0";
 
 export const MAX_PACK_ENTRIES = 256;
 export const MAX_SINGLE_ASSET_BYTES = 4 * 1024 * 1024; // 4 MiB per sample asset
@@ -52,6 +58,7 @@ export interface WorkflowPackManifest {
   workflowName: string;
   workflowSha256: string;
   sweepSha256?: string;
+  provenanceSha256?: string;
   bundleSha256: string;
   entries: WorkflowPackManifestEntry[];
 }
@@ -62,6 +69,12 @@ export interface ExportWorkflowPackOptions {
   assets?: WorkflowPackAssetInput[];
   /** Auto-bundle small inline workflow samples (CSV, SRT, README) when no explicit assets exist. */
   includeDefaultSamples?: boolean;
+  /** Embed a deterministic `nodereel.provenance.v1` JSON (`provenance.json`) into the pack. */
+  includeProvenance?: boolean;
+  /** Optional pre-built provenance bundle to embed (implies `includeProvenance: true`). */
+  provenance?: ProvenanceBundleV1;
+  /** Optional run record used when generating embedded `provenance.json`. */
+  run?: RunRecord;
   registry?: Map<string, NodeDefinition>;
 }
 
@@ -73,6 +86,7 @@ export interface ExportWorkflowPackResult {
   entryCount: number;
   manifest: WorkflowPackManifest;
   sha256Sums: string;
+  provenance?: ProvenanceBundleV1;
 }
 
 export interface WorkflowPackVerifyResult {
@@ -81,6 +95,8 @@ export interface WorkflowPackVerifyResult {
   manifest?: WorkflowPackManifest;
   workflow?: WorkflowDocument;
   sweep?: SweepConfig;
+  provenance?: ProvenanceBundleV1;
+  provenanceVerification?: ProvenanceVerificationResult;
   assets: Array<{
     path: string;
     byteSize: number;
@@ -165,7 +181,13 @@ export function validateZipEntryPath(rawPath: string): string {
 
 function normalizeAssetPath(rawPath: string): string {
   const clean = validateZipEntryPath(rawPath.replace(/^\/+/, ""));
-  if (clean === "manifest.json" || clean === "workflow.nodereel.json" || clean === "sweep.json" || clean === "SHA256SUMS.txt") {
+  if (
+    clean === "manifest.json" ||
+    clean === "workflow.nodereel.json" ||
+    clean === "sweep.json" ||
+    clean === "provenance.json" ||
+    clean === "SHA256SUMS.txt"
+  ) {
     throw new Error(`Asset path "${rawPath}" conflicts with reserved pack file.`);
   }
   return clean.startsWith("assets/") ? clean : `assets/${clean}`;
@@ -493,6 +515,34 @@ export function exportWorkflowPack(
     });
   }
 
+  let provenance: ProvenanceBundleV1 | undefined;
+  let provenanceSha256: string | undefined;
+  if (options.provenance || options.includeProvenance) {
+    provenance =
+      options.provenance ??
+      buildProvenanceBundle({
+        workflow: options.workflow,
+        run: options.run,
+        registry,
+      });
+    const provCheck = verifyProvenanceBundle(provenance, {
+      workflow: options.workflow,
+      run: options.run,
+      registry,
+    });
+    if (!provCheck.valid) {
+      throw new Error(`Cannot embed invalid provenance bundle: ${provCheck.errors.join("; ")}`);
+    }
+    const provenanceJson = `${JSON.stringify(provenance, null, 2)}\n`;
+    const provenanceBytes = textEncoder.encode(provenanceJson);
+    provenanceSha256 = sha256Hex(provenanceBytes);
+    contentEntries.push({
+      path: "provenance.json",
+      bytes: provenanceBytes,
+      mimeType: "application/json",
+    });
+  }
+
   const inputAssets =
     options.assets && options.assets.length > 0
       ? options.assets
@@ -539,6 +589,7 @@ export function exportWorkflowPack(
     workflowName: options.workflow.name,
     workflowSha256,
     ...(sweepSha256 ? { sweepSha256 } : {}),
+    ...(provenanceSha256 ? { provenanceSha256 } : {}),
     bundleSha256,
     entries: manifestEntries,
   };
@@ -571,6 +622,7 @@ export function exportWorkflowPack(
     entryCount: allEntries.length,
     manifest,
     sha256Sums,
+    ...(provenance ? { provenance } : {}),
   };
 }
 
@@ -748,12 +800,45 @@ export function verifyWorkflowPack(
     }
   }
 
+  let provenance: ProvenanceBundleV1 | undefined;
+  let provenanceVerification: ProvenanceVerificationResult | undefined;
+  const provenanceBytes = files.get("provenance.json");
+  if (provenanceBytes) {
+    if (manifest.provenanceSha256 && manifest.provenanceSha256 !== sha256Hex(provenanceBytes)) {
+      errors.push("manifest.provenanceSha256 does not match provenance.json.");
+    }
+    try {
+      provenance = safeJsonParse(
+        textDecoder.decode(provenanceBytes),
+        "provenance.json"
+      ) as ProvenanceBundleV1;
+      provenanceVerification = verifyProvenanceBundle(provenance, {
+        workflow,
+        registry,
+      });
+      if (!provenanceVerification.valid) {
+        for (const err of provenanceVerification.errors) {
+          errors.push(`Provenance error: ${err}`);
+        }
+      }
+      for (const warn of provenanceVerification.warnings) {
+        warnings.push(`Provenance warning: ${warn}`);
+      }
+    } catch (err) {
+      errors.push(`Invalid provenance.json: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  } else if (manifest.provenanceSha256) {
+    errors.push("manifest.provenanceSha256 declared but provenance.json is missing from archive.");
+  }
+
   return {
     valid: errors.length === 0,
     packSha256,
     manifest,
     workflow,
     sweep,
+    ...(provenance ? { provenance } : {}),
+    ...(provenanceVerification ? { provenanceVerification } : {}),
     assets,
     errors,
     warnings,

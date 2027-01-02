@@ -1,19 +1,20 @@
-# NodeReel v0.6.1 — Local-First Multimodal Node Workflow OS
+# NodeReel v0.7.0 — Local-First Multimodal Node Workflow OS
 
-> NodeReel is a typed workflow editor and local execution engine with 46 nodes, 17 FFmpeg operations, 2026-12-31 frontline AI model catalog (`seedance-2.6`, `sand-ai/magi-2.5/text-to-video`, `alibaba/happywan`, `meta/muse-video-2`, `sand-ai/magi-2/text-to-video`, `gpt-image-2`, `deepseek-v4-flash`, Ollama `qwen3.5:4b`), retired Sora API preflight guards, LTX-2 (4K 50fps AV) & Wan 2.6+ ComfyUI local presets, SHA-256 file checks, SQLite receipts, multi-dimensional parameter sweeps, execution flamegraph profiler, portable `.nodereel.zip` workflow packs, CLI and 12 MCP tools.
+> NodeReel is a typed workflow editor and local execution engine with 46 nodes, 17 FFmpeg operations, DAG cascading provenance & commercial compliance (`nodereel.provenance.v1` / C2PA 2.1, interoperable with CutBridge `verify-provenance`), 2027-01-02 frontline AI model catalog with `licenseTier` (`seedance-2.6`, `sand-ai/magi-2.5/text-to-video`, `alibaba/happywan`, `fal-ai/ltx-2.5/text-to-video/fast`, `fal-ai/ltx-2.5/text-to-video/pro`, `meta/muse-video-2`, `sand-ai/magi-2/text-to-video`, `gpt-image-2`, `deepseek-v4-flash`, Ollama `qwen3.5:4b`), retired Sora API preflight guards, LTX-2.5 Multi-Shot Audio-Video Local / LTX-2 (4K 50fps AV) / Wan 2.6+ ComfyUI local presets, SHA-256 file checks, SQLite receipts, multi-dimensional parameter sweeps, execution flamegraph profiler, portable `.nodereel.zip` workflow packs (with optional embedded `provenance.json`), CLI and 13 MCP tools.
 
 ## Links
 - Browser preview PWA: https://xixihhhh.github.io/nodereel/
 - Offline interactive ComfyUI preflight, four ZIP inventories and a local Run-Diff replay: https://xixihhhh.github.io/nodereel/preflight-demo.html
 - GitHub Repository: https://github.com/xixihhhh/nodereel
 - Releases & Tarballs: https://github.com/xixihhhh/nodereel/releases
-- Official CLI Tarball (v0.6.1): https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz
+- Official CLI Tarball (v0.7.0): https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz
 - Homebrew Formula: `brew install xixihhhh/tap/nodereel`
 - Chinese Documentation: https://github.com/xixihhhh/nodereel/blob/main/README.zh-CN.md
 
 ## Architecture & Capabilities
 - Browser and dry runs execute sample graphs. The browser resource panel cannot observe server-side BYOK calls or measure upload bytes. Use local Studio or the CLI with ffmpeg and ffprobe to produce files.
 - **Typed Multimodal Port System**: 9 data types (`text`, `image`, `video`, `audio`, `subtitle`, `timeline`, `table`, `json`, `any`) with deterministic compatibility checking (`canConnectPorts`), Kahn + DFS cycle path detection, topological parallel layer execution, subgraph expansion (`flow.subgraph`), and partial re-execution (`--from-node`).
+- **DAG Cascading Provenance & Commercial Compliance (`nodereel.provenance.v1`)**: Traces every artifact node through the workflow DAG + CAS run receipts (upstream input SHA-256, AI nodes traversed, `licenseTier`, canonical `paramsHash`, synthetic audio/video flags, Douyin/TikTok/YouTube disclosure obligations, `green`/`amber`/`red` commercial status, C2PA 2.1 semantic claims), verifies integrity & catches tampered hashes or forged claims via `verifyProvenanceBundle()`, and optionally embeds `provenance.json` inside `.nodereel.zip` packs (`pack export --include-provenance`).
 - Each node returns executionMode (real, simulated, cached) and verified. Only verified runs and cache hits count towards reported charges and savings. Sources and outputs carry fileSha256. A changed, missing or corrupt file invalidates reuse. Batch resume uses row and variant content.
 - **46 typed nodes across 7 categories**:
   - Inputs (3): `input.text`, `input.media`, `input.csv_batch`
@@ -27,18 +28,20 @@
   - Outputs (2): `output.save_asset`, `output.zip_bundle`
 - The default local-delivery graph uses a test clip and FFmpeg to produce an MP4 and ZIP. The next three graphs deliver a mastered chapter, two social cuts, or a ComfyUI preflight ZIP. The remaining five graphs include demo steps. Runs preserve parameter snapshots and history comparisons. MuxGate image jobs persist the original ID before decoding. Treat a gateway simulation as a preview.
 - **9 example workflows**: `local-delivery`, `podcast-chapter-cut`, `social-multi-aspect-pack`, `comfyui-workflow-bridge`, `ai-short-drama`, `ecommerce-batch-ads`, `podcast-to-vertical-reels`, `multilingual-dub-burnin`, `ab-thumbnail-cover-factory`.
-- **12-Tool Stdio MCP Server (`nodereel mcp`)**: `list_nodes`, `list_templates`, `validate_workflow`, `run_workflow`, `run_batch_matrix`, `run_parameter_sweep`, `export_workflow_pack`, `get_run_history`, `get_cache_stats`, `prune_cache`, `export_shot_manifest`, `export_fcpxml`.
+- **13-Tool Stdio MCP Server (`nodereel mcp`)**: `list_nodes`, `list_templates`, `validate_workflow`, `run_workflow`, `run_batch_matrix`, `run_parameter_sweep`, `export_workflow_pack`, `export_provenance_bundle`, `get_run_history`, `get_cache_stats`, `prune_cache`, `export_shot_manifest`, `export_fcpxml`.
 
-Use Runs > Compare runs for parameter, latency, cache and artifact differences between two saved receipts. Use Batch > Parameter Sweep to run Cartesian parameter grids with 100% shared upstream CAS cache reuse, inspect critical-path flamegraphs with SVG export, and export/verify portable `.nodereel.zip` workflow packs. Use `nodereel pack validate examples/sample-node-pack --json` for declarative manifest checks and isolated fixture checks. Never load code from an untrusted node package.
+Use Runs > Compare runs for parameter, latency, cache and artifact differences between two saved receipts. Open the Provenance drawer to inspect live commercial compliance badges, Douyin/TikTok/YouTube AIGC disclosure rules, verify integrity, or export `provenance.json` / `.nodereel.zip` with provenance. Use Batch > Parameter Sweep to run Cartesian parameter grids with 100% shared upstream CAS cache reuse, inspect critical-path flamegraphs with SVG export, and export/verify portable `.nodereel.zip` workflow packs. Use `nodereel pack validate examples/sample-node-pack --json` for declarative manifest checks and isolated fixture checks. Never load code from an untrusted node package.
 
 ## CLI Quickstart (Node.js >= 20)
 - `brew install xixihhhh/tap/nodereel`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel studio --port 4180`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel profile local-delivery --dry-run --svg profile.svg`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack verify local-delivery.nodereel.zip`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel cache stats`
-- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel mcp`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel studio --port 4180`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ai-short-drama --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel provenance ai-short-drama --dry-run --out provenance.json --json`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel provenance verify provenance.json --workflow ai-short-drama --json`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel profile local-delivery --dry-run --svg profile.svg`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel pack export local-delivery --include-provenance --out local-delivery.nodereel.zip`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel pack verify local-delivery.nodereel.zip`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ecommerce-batch-ads --batch rows.csv --dry-run`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel cache stats`
+- `npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel mcp`

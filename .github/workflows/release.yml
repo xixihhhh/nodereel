@@ -61,8 +61,11 @@ jobs:
           npx -y --package "./$TARBALL" nodereel run local-delivery --workspace "$RUNNER_TEMP/nr-smoke" --json | jq -e '.verified and .cacheHits == 5'
 
           npx -y --package "./$TARBALL" nodereel pack validate examples/sample-node-pack --json | jq -e '.valid and .checkedFixtures == 2'
-          npx -y --package "./$TARBALL" nodereel pack export local-delivery --out "$RUNNER_TEMP/local-delivery.nodereel.zip" --json | jq -e '.entryCount >= 3'
-          npx -y --package "./$TARBALL" nodereel pack verify "$RUNNER_TEMP/local-delivery.nodereel.zip" --json | jq -e '.valid and .workflowId == "local-delivery"'
+          npx -y --package "./$TARBALL" nodereel pack export local-delivery --include-provenance --out "$RUNNER_TEMP/local-delivery.nodereel.zip" --json | jq -e '.entryCount >= 4 and .hasProvenance'
+          npx -y --package "./$TARBALL" nodereel pack verify "$RUNNER_TEMP/local-delivery.nodereel.zip" --json | jq -e '.valid and .workflowId == "local-delivery" and .hasProvenance and .provenanceValid'
+          npx -y --package "./$TARBALL" nodereel provenance ai-short-drama --dry-run --workspace "$RUNNER_TEMP/nr-prov" --out "$RUNNER_TEMP/provenance.json" --json | jq -e '.schema == "nodereel.provenance.v1" and .compliance.status == "amber"'
+          npx -y --package "./$TARBALL" nodereel provenance verify "$RUNNER_TEMP/provenance.json" --workflow ai-short-drama --json | jq -e '.valid'
+          npx -y --package "./$TARBALL" nodereel run comfyui-workflow-bridge --comfy-preset ltx-2.5-multi-shot-av --dry-run --workspace "$RUNNER_TEMP/nr-prov" --json | jq -e '.status == "completed"'
           npx -y --package "./$TARBALL" nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=a.mp4,b.mp4 --dry-run --workspace "$RUNNER_TEMP/nr-sweep" --json | jq -e '.status == "completed" and .totalCombinations == 4 and .totalCacheHits >= 8'
           npx -y --package "./$TARBALL" nodereel profile local-delivery --dry-run --workspace "$RUNNER_TEMP/nr-sweep" --svg "$RUNNER_TEMP/profile.svg" --json | jq -e '.profile.spans | length >= 5'
           for graph in podcast-chapter-cut social-multi-aspect-pack comfyui-workflow-bridge; do

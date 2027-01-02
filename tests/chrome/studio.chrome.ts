@@ -4,9 +4,9 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { chromium, type Page } from "playwright-core";
 import { expect, it } from "vitest";
-import { createStudioServer, LOCAL_DELIVERY_TEMPLATE, verifyWorkflowPack, type RunRecord } from "../../src/index.js";
+import { createStudioServer, LOCAL_DELIVERY_TEMPLATE, verifyProvenanceBundle, verifyWorkflowPack, type RunRecord } from "../../src/index.js";
 
-const port = Number(process.env.NODEREEL_TEST_PORT ?? 4323);
+const port = Number(process.env.NODEREEL_TEST_PORT ?? 4395);
 const evidence = process.env.NODEREEL_CHROME_EVIDENCE;
 const screenshot = async (page: Page, name: string) => {
   if (evidence) await page.screenshot({ path: join(evidence, name + ".png") });
@@ -137,17 +137,22 @@ it("runs four real local deliveries, downloads the ZIPs and compares any two his
     await dialog.getByText("对比两次运行", { exact: true }).waitFor();
     await dialog.getByRole("button", { name: "关闭" }).click();
 
-    // Wave-8 E2E: verify 2026-12-31 model catalog presets (seedance-2.6, magi-2.5, muse-video-2, magi-2, ltx-2),
-    // free-form custom model ID, retired Sora-2 warning + one-click migration, ComfyUI LTX-2 / Wan 2.6+ presets,
-    // and parameter sweep across seedance-2.6 & meta/muse-video-2.
+    // Wave-8 & Wave-9 E2E: verify 2027-01-02 model catalog presets (seedance-2.6, magi-2.5, happywan, ltx-2.5 fast/pro, muse-video-2, magi-2, ltx-2),
+    // free-form custom model ID, retired Sora-2 warning + one-click migration, ComfyUI LTX-2.5 / LTX-2 / Wan 2.6+ presets,
+    // Provenance & Compliance drawer (1440/390 EN/ZH, verify, JSON & .nodereel.zip with provenance export, tamper rejection),
+    // and parameter sweep across frontline video models.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId("locale-toggle").click(); // back to EN
     await select("comfyui-workflow-bridge");
     await page.locator('[data-node-id="bridge"] .nr-node-header').click();
     const comfyPresetSelect = page.getByTestId("param-select-bridge-preset");
     await comfyPresetSelect.waitFor();
-    await comfyPresetSelect.selectOption("ltx-2-4k-50fps-av");
+    await comfyPresetSelect.selectOption("ltx-2.5-multi-shot-av");
     await page.getByTestId("comfy-preset-meta").waitFor();
+    expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("2560×1440");
+    expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("24fps");
+    expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("open-weights-community");
+    await comfyPresetSelect.selectOption("ltx-2-4k-50fps-av");
     expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("3840×2160");
     expect(await page.getByTestId("comfy-preset-meta").innerText()).toContain("50fps");
     await comfyPresetSelect.selectOption("wan-2.6-local");
@@ -163,15 +168,93 @@ it("runs four real local deliveries, downloads the ZIPs and compares any two his
     expect(videoOptionValues).toContain("seedance-2.6");
     expect(videoOptionValues).toContain("sand-ai/magi-2.5/text-to-video");
     expect(videoOptionValues).toContain("alibaba/happywan");
+    expect(videoOptionValues).toContain("fal-ai/ltx-2.5/text-to-video/fast");
+    expect(videoOptionValues).toContain("fal-ai/ltx-2.5/text-to-video/pro");
     expect(videoOptionValues).toContain("meta/muse-video-2");
     expect(videoOptionValues).toContain("sand-ai/magi-2/text-to-video");
     expect(videoOptionValues).toContain("fal-ai/ltx-2/text-to-video/fast");
 
     const videoModelInput = page.getByTestId("param-input-shot_video-model");
     expect(await videoModelInput.inputValue()).toBe("seedance-2.6");
+    // Select LTX-2.5 Fast and verify open-weights-community license pill + Provenance Drawer AMBER + verify + downloads
+    await videoPresetSelect.selectOption("fal-ai/ltx-2.5/text-to-video/fast");
+    expect(await page.getByTestId("model-license-tier").innerText()).toBe("open-weights-community");
+
+    await page.getByTestId("provenance-drawer-btn").click();
+    const provDrawer = page.getByTestId("provenance-drawer");
+    await provDrawer.waitFor();
+    expect(await page.getByTestId("provenance-compliance-badge").innerText()).toContain("AMBER");
+    expect(await page.getByTestId("provenance-license-tiers").innerText()).toContain("open-weights-community");
+    expect(await page.getByTestId("prov-disclosure-douyin").innerText()).toBe("REQUIRED");
+    expect(await page.getByTestId("prov-disclosure-tiktok").innerText()).toBe("REQUIRED");
+    expect(await page.getByTestId("prov-disclosure-youtube").innerText()).toBe("REQUIRED");
+    await page.getByTestId("provenance-verify-btn").click();
+    await page.getByTestId("provenance-verify-result").waitFor();
+    expect(await page.getByTestId("provenance-verify-status").innerText()).toContain("Integrity Verified");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+
+    // Export provenance.json and verify cryptographically
+    const provJsonDl = page.waitForEvent("download");
+    await page.getByTestId("provenance-export-json-btn").click();
+    const provJsonPath = join(dir, "ai-short-drama.provenance.json");
+    await (await provJsonDl).saveAs(provJsonPath);
+    const provObj = JSON.parse(readFileSync(provJsonPath, "utf8"));
+    expect(provObj.schema).toBe("nodereel.provenance.v1");
+    expect(verifyProvenanceBundle(provObj).valid).toBe(true);
+
+    // Verify tamper interception directly via drawer file verification input
+    const tamperedProv = structuredClone(provObj);
+    tamperedProv.compliance.status = "green";
+    await page.getByTestId("provenance-verify-file-input").setInputFiles({
+      name: "tampered.provenance.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(tamperedProv)),
+    });
+    await page.getByTestId("provenance-verify-status").getByText("Tampering", { exact: false }).waitFor();
+    await screenshot(page, "wave9-provenance-tamper-1440-en");
+
+    // Export .nodereel.zip with embedded provenance.json and verify cryptographically
+    const provPackDl = page.waitForEvent("download");
+    await page.getByTestId("provenance-export-pack-btn").click();
+    const provPackPath = join(dir, "ai-short-drama-prov.nodereel.zip");
+    await (await provPackDl).saveAs(provPackPath);
+    const provPackCheck = verifyWorkflowPack(new Uint8Array(readFileSync(provPackPath)));
+    expect(provPackCheck.valid, provPackCheck.errors.join("; ")).toBe(true);
+    expect(provPackCheck.provenance?.schema).toBe("nodereel.provenance.v1");
+    expect(provPackCheck.provenanceVerification?.valid).toBe(true);
+
+    // Bilingual 1440 ZH + 390 ZH/EN zero-overflow check on Provenance Drawer
+    await page.getByTestId("provenance-close-btn").click();
+    await provDrawer.waitFor({ state: "hidden" });
+    await page.getByTestId("locale-toggle").click(); // ZH 1440
+    await page.getByTestId("provenance-drawer-btn").click();
+    await provDrawer.waitFor();
+    expect(await page.getByTestId("provenance-compliance-badge").innerText()).toContain("黄灯");
+    await page.getByTestId("provenance-verify-btn").click();
+    await page.getByTestId("provenance-verify-status").getByText("验真通过", { exact: false }).waitFor();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await screenshot(page, "wave9-provenance-1440-zh");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await screenshot(page, "wave9-provenance-390-zh");
+    await page.getByTestId("provenance-close-btn").click();
+    await provDrawer.waitFor({ state: "hidden" });
+    await page.getByTestId("locale-toggle").click(); // EN 390
+    await page.getByTestId("mobile-nav").getByRole("button").last().click(); // Runs tab on 390 mobile
+    await page.getByTestId("open-provenance-runs-btn").click();
+    await provDrawer.waitFor();
+    expect(await page.getByTestId("provenance-compliance-badge").innerText()).toContain("AMBER");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await screenshot(page, "wave9-provenance-390-en");
+    await page.getByTestId("provenance-close-btn").click();
+    await provDrawer.waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId("tab-inspect").click();
+
     // Free-form custom Model ID input
     await videoModelInput.fill("custom-studio/my-model-v9");
     expect(await videoPresetSelect.inputValue()).toBe("__custom__");
+    expect(await page.getByTestId("model-license-tier").innerText()).toBe("unknown");
     // Retired Sora-2 warning + 1440/390 EN/ZH overflow check + one-click migration back to seedance-2.6
     await videoModelInput.fill("sora-2");
     const depWarn = page.getByTestId("model-deprecation-warning");

@@ -13,7 +13,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![安全审计](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.6.1](https://img.shields.io/badge/release-v0.6.1-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.1)
+[![Release v0.7.0](https://img.shields.io/badge/release-v0.7.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.7.0)
 [![MIT 协议](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -46,14 +46,23 @@ nodereel run podcast-chapter-cut --json
 nodereel run social-multi-aspect-pack --json
 nodereel run comfyui-workflow-bridge --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --dry-run --json
+nodereel run comfyui-workflow-bridge --comfy-preset ltx-2.5-multi-shot-av --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-preset ltx-2-4k-50fps-av --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --comfy-mode preflight --comfy-endpoint http://127.0.0.1:8188 --json
 nodereel pack validate examples/sample-node-pack --json
 nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --svg sweep.svg --json
 nodereel profile local-delivery --svg flamegraph.svg --json
-nodereel pack export local-delivery --out local-delivery.nodereel.zip --json
+nodereel provenance ai-short-drama --dry-run --out provenance.json --json
+nodereel provenance verify provenance.json --workflow ai-short-drama --json
+nodereel pack export local-delivery --include-provenance --out local-delivery.nodereel.zip --json
 nodereel pack verify local-delivery.nodereel.zip --json
 ```
+
+### DAG 级联血统与商用合规证明（`nodereel.provenance.v1`）
+
+- **全链路血统追踪（`nodereel provenance` / 工作台「血统合规」抽屉 / MCP `export_provenance_bundle`）**：自动从工作流图 + CAS 运行记录追踪每个产物节点的完整血统链，包含上游素材 SHA-256、经过的所有 AI 模型节点（模型 ID、提供方、`licenseTier` 许可分级：`commercial-api` / `open-weights-apache2` / `open-weights-community` / `local-original` / `unknown`、参数哈希）、合成音视频标记、抖音 / TikTok / YouTube 平台 AI 披露要求、C2PA 2.1 语义凭证（与 CutBridge `verify-provenance` 100% 互通）及商用合规灯色（`green` / `amber` / `red`）。
+- **防篡改与防伪造验真（`verifyProvenanceBundle` / `nodereel provenance verify`）**：重算每个产物的 `lineageDigest`、主 SHA-256 封印以及模型目录/披露语义一致性，精准拦截产物文件哈希篡改、伪造许可等级或抹除平台披露声明。
+- **打包内嵌血统证明（`nodereel pack export --include-provenance`）**：可选将已验真的 `provenance.json` 自动嵌入确定性 `.nodereel.zip` 工作流包，`nodereel pack verify` 导入时自动联检。
 
 ### 批产参数矩阵扫描、执行火焰图与可分享 `.nodereel.zip` 工作流包
 
@@ -63,12 +72,12 @@ nodereel pack verify local-delivery.nodereel.zip --json
 
 ### 核对 ComfyUI 工作流
 
-打开「ComfyUI 工作流」节点，可直接通过「本地架构预设」零配置切换默认参考图缩放、**`LTX-2 (4K 50fps Audio-Video Local)`** 与 **`Wan 2.6+ Local`** 预检模板，或点「导入 ComfyUI JSON」。[编辑器格式](https://docs.comfy.org/specs/workflow_json)可以预检，提交任务需要导出 API 格式。离线清单列出所需节点、模型和连接问题，并支持 `SaveImage`、`PreviewImage`、`SaveVideo` 与 `VHS_VideoCombine` 输出节点。通过 `--comfy-inventory object_info.json` 或节点编辑器填入保存的 `object_info` 核对本机库存。无法核对的模型会标为待确认。ZIP 核验只覆盖实际写出的文件。
+打开「ComfyUI 工作流」节点，可直接通过「本地架构预设」零配置切换默认参考图缩放、**`LTX-2.5 Multi-Shot Audio-Video Local`**（1440p 20s 多镜头原生音画与音频驱动视频）、**`LTX-2 (4K 50fps Audio-Video Local)`** 与 **`Wan 2.6+ Local`** 预检模板，或点「导入 ComfyUI JSON」。[编辑器格式](https://docs.comfy.org/specs/workflow_json)可以预检，提交任务需要导出 API 格式。离线清单列出所需节点、模型和连接问题，并支持 `SaveImage`、`PreviewImage`、`SaveVideo` 与 `VHS_VideoCombine` 输出节点。通过 `--comfy-inventory object_info.json` 或节点编辑器填入保存的 `object_info` 核对本机库存。无法核对的模型会标为待确认。ZIP 核验只覆盖实际写出的文件。
 
-### 2026-12-31 一线模型目录与 Sora 退役拦截
+### 2027-01-02 一线模型目录、`licenseTier` 与 Sora 退役拦截
 
-AI 节点内置集中声明式模型目录（`src/nodes/model-catalog.ts`，`asOf: "2026-12-31"`），提供精选预设的同时始终支持自由输入任意自定义模型 ID：
-- **视频生成（`video.generate`）**：默认 `seedance-2.6`，内置一线建议含 `seedance-2.6-flash`、`sand-ai/magi-2.5/text-to-video`（MAGI 系列首选：1080p 25fps 原生音画、4–30s、最高 70 多模态参考与提示词驱动视频编辑）、`alibaba/happywan`（阿里旗舰 HappyWan：单次最长 45s 连续长镜头、480p/720p/1080p 24fps、70 多模态参考、30+ 语种原生音画与视频编辑/续拍，支持别名 `happywan` / `happywan-prime` / `alibaba/happy-wan/text-to-video`）、`meta/muse-video-2`（`$0.08/s` 720p 24fps 原生音画）、`sand-ai/magi-2/text-to-video`（482B MoE 1080p 原生音画）、`wan3.0-video`、`kling-4.5-preview`、`MiniMax-H3`、`fal-ai/veo3.1`、`fal-ai/vidu/q3/text-to-video`、`fal-ai/ltx-2/text-to-video/fast`。
+AI 节点内置集中声明式模型目录（`src/nodes/model-catalog.ts`，`asOf: "2027-01-02"`），全量补齐商用许可分级 `licenseTier` 并始终支持自由输入任意自定义模型 ID：
+- **视频生成（`video.generate`）**：默认 `seedance-2.6`，内置一线建议含 `seedance-2.6-flash`、`sand-ai/magi-2.5/text-to-video`（1080p 25fps 原生音画、4–30s、70 参考）、`alibaba/happywan`（最长 45s 1080p 24fps 原生音画、70 参考、30+ 语种，别名 `happywan` / `happywan-prime`）、**`fal-ai/ltx-2.5/text-to-video/fast`**（别名 `ltx-2.5-fast`：20s 1440p 原生多镜头 / Audio-to-Video，`open-weights-community`）、**`fal-ai/ltx-2.5/text-to-video/pro`**（别名 `ltx-2.5-pro`：10s 1440p DFR 精细细节，`open-weights-community`）、`meta/muse-video-2`（`$0.08/s` 720p 24fps 原生音画）、`sand-ai/magi-2/text-to-video`（482B MoE）、`wan3.0-video`、`kling-4.5-preview`、`MiniMax-H3`、`fal-ai/veo3.1`、`fal-ai/vidu/q3/text-to-video`、`fal-ai/ltx-2/text-to-video/fast`。
 - **图像生成与编辑（`image.generate` / `image.edit`）**：默认 `gpt-image-2`，内置 `seedream-5-5`、`gemini-nano-banana-3`、`fal-ai/flux-2-pro`。
 - **文本 / 分镜 / 结构化 JSON / 视觉**：文本默认 `deepseek-v4-flash`（视觉默认 `gpt-5.4-mini`），内置 `gpt-5.4-mini`、`qwen3.5-flash`、`deepseek-v4-pro` 及 Ollama 本地 `qwen3.5:4b`。
 - **Sora 停服预检拦截**：显式使用 `sora-2` / `sora-2-pro` 的工作流在校验与检查器中会展示 2026-09-24 OpenAI Sora API 停服告警与一键迁移按钮（`seedance-2.6` / `sand-ai/magi-2.5/text-to-video` / `meta/muse-video-2` / `sand-ai/magi-2/text-to-video`），实时调用时由 `ByokAiClient` 阻断，同时保留全部历史老工作流 JSON 的正常加载与 dry-run 兼容。
@@ -116,8 +125,8 @@ flowchart LR
   end
 
   subgraph Interfaces["自动化与 Agent 接入"]
-    CLI["CLI 命令行 (nodereel run / sweep / profile / pack / cache)"]
-    MCP["12 工具 Stdio MCP 服务 (nodereel mcp)"]
+    CLI["CLI 命令行 (nodereel run / sweep / profile / provenance / pack / cache)"]
+    MCP["13 工具 Stdio MCP 服务 (nodereel mcp)"]
   end
 
   Canvas --> Modes
@@ -148,27 +157,31 @@ brew install xixihhhh/tap/nodereel
 nodereel studio --port 4180
 ```
 
-### 免全局安装直接运行 v0.6.1 官方 Release 包（Node.js >= 20）
+### 免全局安装直接运行 v0.7.0 官方 Release 包（Node.js >= 20）
 
 ```bash
 # 启动本地工作台
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel studio --port 4180
 
 # 校验并运行内置模板或自定义 .nodereel.json
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ai-short-drama --dry-run
 
 # 再次运行查看预览缓存命中
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel cache stats
 
-# 执行 2×2 参数扫描、导出火焰图 SVG 与打包/校验 .nodereel.zip
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack verify local-delivery.nodereel.zip
+# 导出与验真 DAG 级联血统及商用合规证明（nodereel.provenance.v1）
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel provenance ai-short-drama --dry-run --out provenance.json --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel provenance verify provenance.json --workflow ai-short-drama --json
+
+# 执行 2×2 参数扫描、导出火焰图 SVG 与打包/校验含血统 .nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel pack export local-delivery --include-provenance --out local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel pack verify local-delivery.nodereel.zip
 
 # 执行 CSV 批量矩阵裂变
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### 导出真实MP4和ZIP
@@ -206,7 +219,7 @@ nodereel run examples/local-delivery.nodereel.json --json
 
 ---
 
-## 12 工具 Stdio MCP 服务（`nodereel mcp`）
+## 13 工具 Stdio MCP 服务（`nodereel mcp`）
 
 在 **Claude Code**、**Codex**、**Cursor** 或 **OpenClaw** 中配置即可让 AI Agent 直接编排与执行多模态节点工作流：
 
@@ -218,7 +231,7 @@ nodereel run examples/local-delivery.nodereel.json --json
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz",
         "nodereel",
         "mcp"
       ]
@@ -227,7 +240,7 @@ nodereel run examples/local-delivery.nodereel.json --json
 }
 ```
 
-内置 12 个工具：`list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `run_parameter_sweep` · `export_workflow_pack` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`。
+内置 13 个工具：`list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `run_parameter_sweep` · `export_workflow_pack` · `export_provenance_bundle` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`。
 
 ---
 

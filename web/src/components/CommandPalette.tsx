@@ -21,6 +21,7 @@ export interface CommandPaletteProps {
   onClearCache: () => void;
   onExportPack?: () => void;
   onOpenSweep?: () => void;
+  onOpenProvenance?: () => void;
 }
 
 interface PaletteItem {
@@ -46,6 +47,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onClearCache,
   onExportPack,
   onOpenSweep,
+  onOpenProvenance,
 }) => {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -117,6 +119,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             },
           ]
         : []),
+      ...(onOpenProvenance
+        ? [
+            {
+              id: "act:provenance",
+              group: "action" as const,
+              label: t(locale, "provTitle"),
+              sub: "nodereel.provenance.v1 · C2PA",
+              accent: "#10B981",
+              run: onOpenProvenance,
+            },
+          ]
+        : []),
     ];
 
     const tplItems: PaletteItem[] = templates.map((tpl) => ({
@@ -157,6 +171,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onClearCache,
     onExportPack,
     onOpenSweep,
+    onOpenProvenance,
     onSelectTemplate,
     onAddNode,
   ]);

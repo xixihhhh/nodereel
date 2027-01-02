@@ -49,6 +49,10 @@ import {
   verifyWorkflowPack,
 } from "../engine/pack-export.js";
 import { profileRun, renderFlamegraphSvg } from "../engine/profiler.js";
+import {
+  buildProvenanceBundle,
+  verifyProvenanceBundle,
+} from "../engine/provenance.js";
 import { type SweepAxis, type SweepConfig, suggestSweepAxes } from "../engine/sweep.js";
 import { NODE_REGISTRY, listNodeMetadata } from "../nodes/registry.js";
 import { MODEL_CATALOG, MODEL_CATALOG_AS_OF } from "../nodes/model-catalog.js";
@@ -273,7 +277,7 @@ export async function createStudioServer(
         sendJson(res, 200, {
           ok: true,
           name: "nodereel",
-          version: "0.6.1",
+          version: "0.7.0",
           mode: "local",
           ffmpegAvailable,
           workspaceDir: workspace.workspaceDir,
@@ -594,6 +598,72 @@ export async function createStudioServer(
         return;
       }
 
+      // GET /api/runs/:id/provenance
+      const runProvMatch = pathname.match(/^\/api\/runs\/([^/]+)\/provenance$/);
+      if (method === "GET" && runProvMatch) {
+        const runId = decodeURIComponent(runProvMatch[1]!);
+        const run = workspace.sqlite.getRun(runId);
+        if (!run) {
+          sendJson(res, 404, { error: `Run "${runId}" not found` });
+          return;
+        }
+        const wf =
+          run.snapshot?.workflow ??
+          workspace.sqlite.getWorkflow(run.workflowId) ??
+          workspace.getTemplate(run.workflowId);
+        if (!wf) {
+          sendJson(res, 404, { error: `Workflow "${run.workflowId}" not found for run "${runId}"` });
+          return;
+        }
+        const provenance = buildProvenanceBundle({ workflow: wf, run });
+        const verification = verifyProvenanceBundle(provenance, { workflow: wf, run });
+        sendJson(res, 200, { provenance, verification });
+        return;
+      }
+
+      // POST /api/provenance/export
+      if (method === "POST" && pathname === "/api/provenance/export") {
+        const body = await readJsonBody(req);
+        const run =
+          typeof body.runId === "string" && body.runId.trim()
+            ? workspace.sqlite.getRun(body.runId.trim()) ?? undefined
+            : undefined;
+        let workflow = body.workflow as WorkflowDocument | undefined;
+        if (!workflow && run?.snapshot?.workflow) {
+          workflow = run.snapshot.workflow;
+        }
+        if (!workflow && typeof body.workflowId === "string") {
+          workflow =
+            workspace.sqlite.getWorkflow(body.workflowId) ??
+            workspace.getTemplate(body.workflowId);
+        }
+        if (!workflow) {
+          sendJson(res, 400, { error: "Provide `workflow`, `workflowId`, or valid `runId`" });
+          return;
+        }
+        const provenance = buildProvenanceBundle({ workflow, run });
+        const verification = verifyProvenanceBundle(provenance, { workflow, run });
+        sendJson(res, 200, { provenance, verification });
+        return;
+      }
+
+      // POST /api/provenance/verify
+      if (method === "POST" && pathname === "/api/provenance/verify") {
+        const body = await readJsonBody(req);
+        const candidate = body.provenance ?? body;
+        const workflow = body.workflow as WorkflowDocument | undefined;
+        const artifactHashes =
+          body.artifactHashes && typeof body.artifactHashes === "object"
+            ? (body.artifactHashes as Record<string, string>)
+            : undefined;
+        const verification = verifyProvenanceBundle(candidate, {
+          workflow,
+          artifactHashes,
+        });
+        sendJson(res, verification.valid ? 200 : 422, verification);
+        return;
+      }
+
       // POST /api/pack/export
       if (method === "POST" && pathname === "/api/pack/export") {
         const body = await readJsonBody(req);
@@ -611,10 +681,16 @@ export async function createStudioServer(
           body.sweep && typeof body.sweep === "object"
             ? (body.sweep as SweepConfig)
             : undefined;
+        const boundRun =
+          typeof body.runId === "string" && body.runId.trim()
+            ? workspace.sqlite.getRun(body.runId.trim()) ?? undefined
+            : undefined;
         const exported = exportWorkflowPack({
           workflow,
           sweep,
           includeDefaultSamples: body.includeDefaultSamples !== false,
+          includeProvenance: Boolean(body.includeProvenance),
+          run: boundRun,
         });
         if (reqUrl.searchParams.get("format") === "binary") {
           res.writeHead(200, {
@@ -632,6 +708,8 @@ export async function createStudioServer(
           packSha256: exported.packSha256,
           byteSize: exported.byteSize,
           entryCount: exported.entryCount,
+          hasProvenance: Boolean(exported.provenance),
+          provenance: exported.provenance,
           manifest: exported.manifest,
           base64: bytesToBase64(exported.zipBytes),
         });
@@ -652,6 +730,8 @@ export async function createStudioServer(
           manifest: report.manifest,
           workflow: report.workflow,
           sweep: report.sweep,
+          provenance: report.provenance,
+          provenanceVerification: report.provenanceVerification,
           assets: report.assets.map((a) => ({
             path: a.path,
             byteSize: a.byteSize,
@@ -757,7 +837,7 @@ export async function createStudioServer(
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(
           `<!doctype html><html><body style="background:#0B0D10;color:#E2E8F0;font-family:ui-monospace,monospace;padding:32px">` +
-            `<h2>NodeReel Local Studio API v0.6.1</h2>` +
+            `<h2>NodeReel Local Studio API v0.7.0</h2>` +
             `<p>API running at <code>/api/health</code>. Build studio web bundle into <code>docs/</code> to serve the canvas UI.</p>` +
             `</body></html>`
         );

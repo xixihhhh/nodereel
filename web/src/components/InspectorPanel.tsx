@@ -15,6 +15,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   AlertTriangle,
@@ -24,6 +25,7 @@ import {
   type BatchMatrixRecord,
   type BatchVariant,
   type ComfyReport,
+  type ComplianceStatus,
   type CacheStats,
   MODEL_CATALOG_AS_OF,
   NODE_CATEGORIES,
@@ -42,6 +44,7 @@ import {
   getComfyWorkflowPreset,
   parseCsvRows,
   profileRun,
+  resolveModelLicenseTier,
 } from "../../../src/browser-engine.js";
 import { type Locale, t } from "../i18n.js";
 import { formatByteSize } from "../utils/geometry.js";
@@ -88,6 +91,8 @@ export interface InspectorPanelProps {
   sweepProgress: { completed: number; total: number } | null;
   onRunSweep: (config: SweepConfig, dryRun?: boolean) => void;
   onExportPack: (sweep?: SweepConfig) => void;
+  complianceStatus: ComplianceStatus;
+  onOpenProvenance: () => void;
 }
 
 const DEFAULT_BATCH_CSV =
@@ -138,6 +143,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   sweepProgress,
   onRunSweep,
   onExportPack,
+  complianceStatus,
+  onOpenProvenance,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [batchMode, setBatchMode] = useState<"sweep" | "csv">("sweep");
@@ -259,7 +266,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="nr-preset-meta" data-testid="comfy-preset-meta">
               <span>{locale === "zh" ? comfyPreset.summaryZh : comfyPreset.summaryEn}</span>
               <span className="mono">
-                {comfyPreset.resolution} · {comfyPreset.fps}fps{comfyPreset.nativeAudio ? (locale === "zh" ? " · 原生音画" : " · Native AV") : ""} · {comfyPreset.vramHint}
+                {comfyPreset.resolution} · {comfyPreset.fps}fps{comfyPreset.nativeAudio ? (locale === "zh" ? " · 原生音画" : " · Native AV") : ""} · {comfyPreset.vramHint} · {comfyPreset.licenseTier}
               </span>
             </div>
           )}
@@ -330,13 +337,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const matchedPreset = schema.options.some((opt) => opt.value === strVal);
       const datalistId = `nr-dl-${node.id}-${schema.key}`;
       const deprecation = schema.key === "model" ? checkModelDeprecation(strVal) : null;
+      const licenseTier = schema.key === "model" ? resolveModelLicenseTier(strVal) : null;
       return (
         <div className="nr-field" key={schema.key}>
           <div className="nr-field-label">
             <span>{label}</span>
             {schema.key === "model" && (
-              <span className="mono" style={{ fontSize: 10, color: "#6ee7b7" }}>
-                {MODEL_CATALOG_AS_OF}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                {licenseTier && (
+                  <span
+                    className={`nr-license-pill tier-${licenseTier} mono`}
+                    data-testid="model-license-tier"
+                  >
+                    {licenseTier}
+                  </span>
+                )}
+                <span className="mono" style={{ fontSize: 10, color: "#6ee7b7" }}>
+                  {MODEL_CATALOG_AS_OF}
+                </span>
               </span>
             )}
           </div>
@@ -701,15 +719,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="nr-btn nr-btn-emerald"
-                    onClick={() => onExportPack({ axes: sweepAxes, schedule: sweepSchedule, maxConcurrency: sweepSchedule === "serial" ? 1 : 4 })}
-                    data-testid="overview-export-pack-btn"
-                  >
-                    <Package size={13} />
-                    <span>{t(locale, "exportPack")} (.nodereel.zip)</span>
-                  </button>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="nr-btn nr-btn-emerald"
+                      style={{ flex: 1 }}
+                      onClick={() => onExportPack({ axes: sweepAxes, schedule: sweepSchedule, maxConcurrency: sweepSchedule === "serial" ? 1 : 4 })}
+                      data-testid="overview-export-pack-btn"
+                    >
+                      <Package size={13} />
+                      <span>{t(locale, "exportPack")} (.nodereel.zip)</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`nr-btn nr-prov-top-btn ${complianceStatus}`}
+                      onClick={onOpenProvenance}
+                      data-testid="open-provenance-overview-btn"
+                    >
+                      <span className={`nr-prov-dot ${complianceStatus}`} />
+                      <ShieldCheck size={13} />
+                      <span>{t(locale, "provButton")}</span>
+                    </button>
+                  </div>
                   {!validation.valid && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                       {validation.issues.map((iss, i) => (
@@ -813,7 +844,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="nr-bar-fill" style={{ width: `${hitRatePct}%` }} />
               </div>
 
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="nr-btn nr-btn-emerald"
@@ -823,6 +854,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 >
                   <Play size={12} />
                   <span>{t(locale, "rerunSelected")}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`nr-btn nr-prov-top-btn ${complianceStatus}`}
+                  onClick={onOpenProvenance}
+                  data-testid="open-provenance-runs-btn"
+                >
+                  <span className={`nr-prov-dot ${complianceStatus}`} />
+                  <ShieldCheck size={12} />
+                  <span>{t(locale, "provButton")}</span>
                 </button>
                 <button
                   type="button"

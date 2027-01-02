@@ -25,6 +25,7 @@ import {
   type WorkflowDocument,
   type WorkflowNode,
   autoLayoutWorkflow,
+  buildProvenanceBundle,
   listNodeMetadata,
   suggestSweepAxes,
   validateWorkflow,
@@ -34,6 +35,7 @@ import { CommandPalette } from "./components/CommandPalette.js";
 import { InspectorPanel, type RightTab } from "./components/InspectorPanel.js";
 import { NodeCanvas } from "./components/NodeCanvas.js";
 import { NodeLibrary } from "./components/NodeLibrary.js";
+import { ProvenanceDrawer } from "./components/ProvenanceDrawer.js";
 import { TopBar } from "./components/TopBar.js";
 import { type Locale, detectInitialLocale, t } from "./i18n.js";
 import {
@@ -84,7 +86,7 @@ export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [health, setHealth] = useState<RuntimeHealthInfo>({
     mode: "browser",
-    version: "0.6.1",
+    version: "0.7.0",
     ffmpegAvailable: false,
   });
   const [privacyAudit, setPrivacyAudit] = useState<PrivacyAuditState>({
@@ -124,6 +126,7 @@ export const App: React.FC = () => {
   const [rightTab, setRightTab] = useState<RightTab>("inspect");
   const [mobileTab, setMobileTab] = useState<MobileTab>("canvas");
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [provenanceOpen, setProvenanceOpen] = useState(false);
 
   const [isRunning, setIsRunning] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -178,6 +181,22 @@ export const App: React.FC = () => {
   );
 
   const selectedDef = selectedNode ? nodeMap.get(selectedNode.type) : undefined;
+
+  const activeMatchingRun = useMemo(() => {
+    const picked = runs.find((r) => r.id === activeRunId) ?? runs[0];
+    if (!picked || picked.workflowId !== workflow.id) return null;
+    if (picked.snapshot && compareWorkflow(picked.snapshot, workflow).length > 0) return null;
+    return picked;
+  }, [runs, activeRunId, workflow]);
+
+  const provenanceBundle = useMemo(
+    () =>
+      buildProvenanceBundle({
+        workflow,
+        run: activeMatchingRun ?? undefined,
+      }),
+    [workflow, activeMatchingRun]
+  );
 
   const commitWorkflow = useCallback((updater: (prev: WorkflowDocument) => WorkflowDocument) => {
     setHistory((prev) => pushHistory(prev, updater(cloneWorkflow(prev.present))));
@@ -490,7 +509,7 @@ export const App: React.FC = () => {
   }, [workflow]);
 
   const handleExportPack = useCallback(
-    (explicitSweep?: SweepConfig) => {
+    (explicitSweep?: SweepConfig, includeProvenance = false) => {
       try {
         const sweepCfg =
           explicitSweep ??
@@ -501,7 +520,10 @@ export const App: React.FC = () => {
                 maxConcurrency: sweepSchedule === "serial" ? 1 : 4,
               }
             : undefined);
-        const exported = runtime.exportPack(workflow, sweepCfg);
+        const exported = runtime.exportPack(workflow, sweepCfg, {
+          includeProvenance,
+          run: activeMatchingRun ?? undefined,
+        });
         const verified = runtime.verifyPack(exported.zipBytes);
         if (!verified.valid) {
           showToast(`${t(locale, "toastPackInvalid")}: ${verified.errors.join("; ")}`, "error");
@@ -517,7 +539,7 @@ export const App: React.FC = () => {
         a.click();
         URL.revokeObjectURL(url);
         showToast(
-          `${t(locale, "toastPackExported")} · ${exported.filename} (${exported.packSha256.slice(0, 12)})`,
+          `${t(locale, includeProvenance ? "toastProvenancePackExported" : "toastPackExported")} · ${exported.filename} (${exported.packSha256.slice(0, 12)})`,
           "success"
         );
       } catch (err) {
@@ -527,7 +549,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [workflow, sweepAxes, sweepSchedule, runtime, locale, showToast]
+    [workflow, sweepAxes, sweepSchedule, activeMatchingRun, runtime, locale, showToast]
   );
 
   const handleImportFile = useCallback(
@@ -928,6 +950,8 @@ export const App: React.FC = () => {
         onExportJson={handleExportJson}
         onExportPack={() => handleExportPack()}
         onImportJson={handleImportFile}
+        complianceStatus={provenanceBundle.compliance.status}
+        onOpenProvenance={() => setProvenanceOpen(true)}
         isRunning={isRunning || importing || isRunningSweep}
         runProgressText={runProgressText}
         onRunWorkflow={() => void handleRunWorkflow()}
@@ -1006,6 +1030,8 @@ export const App: React.FC = () => {
           sweepProgress={sweepProgress}
           onRunSweep={(cfg, dryRun) => void handleRunSweep(cfg, dryRun)}
           onExportPack={(cfg) => handleExportPack(cfg)}
+          complianceStatus={provenanceBundle.compliance.status}
+          onOpenProvenance={() => setProvenanceOpen(true)}
         />
 
         {toast && (
@@ -1074,6 +1100,18 @@ export const App: React.FC = () => {
           setRightTab("batch");
           if (window.innerWidth < 900) setMobileTab("runs");
         }}
+        onOpenProvenance={() => setProvenanceOpen(true)}
+      />
+
+      <ProvenanceDrawer
+        open={provenanceOpen}
+        locale={locale}
+        workflow={workflow}
+        run={activeMatchingRun}
+        bundle={provenanceBundle}
+        onClose={() => setProvenanceOpen(false)}
+        onFocusNode={handleFocusNode}
+        onExportPackWithProvenance={() => handleExportPack(undefined, true)}
       />
     </div>
   );

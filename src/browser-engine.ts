@@ -7,6 +7,7 @@ export * from "./types/graph.js";
 export {
   COMFY_WORKFLOW_PRESETS,
   DEFAULT_COMFY_PROMPT,
+  LTX25_MULTI_SHOT_AV_PROMPT,
   LTX2_4K_50FPS_AV_PROMPT,
   WAN26_LOCAL_PROMPT,
   getComfyWorkflowPreset,
@@ -27,12 +28,44 @@ export {
   getActiveModelOptions,
   getModelCatalog,
   inspectWorkflowModels,
+  resolveModelLicenseTier,
   type DeprecatedModelNotice,
   type ModelCatalogEntry,
+  type ModelLicenseTier,
   type ModelLifecycle,
   type ModelModality,
   type WorkflowModelFinding,
 } from "./nodes/model-catalog.js";
+export {
+  C2PA_DIGITAL_SOURCE_TYPES,
+  PROVENANCE_GENERATOR,
+  PROVENANCE_SCHEMA,
+  PROVENANCE_SCHEMA_VERSION,
+  buildProvenanceBundle,
+  computeWorkflowDigest,
+  derivePlatformDisclosures,
+  evaluateCompliance,
+  verifyProvenanceBundle,
+  type BuildProvenanceOptions,
+  type C2paActionClaim,
+  type C2paIngredientClaim,
+  type C2paSemanticEnvelope,
+  type ComplianceStatus,
+  type DisclosurePlatform,
+  type DisclosureSeverity,
+  type PlatformDisclosureRequirement,
+  type ProvenanceAiNodeRecord,
+  type ProvenanceArtifactNode,
+  type ProvenanceBundleV1,
+  type ProvenanceComplianceDetail,
+  type ProvenanceIntegrity,
+  type ProvenanceOutputArtifact,
+  type ProvenancePlatformDisclosures,
+  type ProvenanceUpstreamInput,
+  type ProvenanceVerificationCheck,
+  type ProvenanceVerificationResult,
+  type VerifyProvenanceOptions,
+} from "./engine/provenance.js";
 export { compareRuns, type ArtifactSummary, type RunSide } from "./engine/run-diff.js";
 export { compareWorkflow, type WorkflowChange } from "./engine/snapshots.js";
 export { canonicalStringify, computeCasKey, sha256Bytes, sha256Hex } from "./engine/hash.js";
@@ -160,6 +193,14 @@ import {
   exportWorkflowPack,
   verifyWorkflowPack,
 } from "./engine/pack-export.js";
+import {
+  type BuildProvenanceOptions,
+  type ProvenanceBundleV1,
+  type ProvenanceVerificationResult,
+  type VerifyProvenanceOptions,
+  buildProvenanceBundle,
+  verifyProvenanceBundle,
+} from "./engine/provenance.js";
 import type {
   BatchMatrixRecord,
   CacheStats,
@@ -253,6 +294,17 @@ export class BrowserStudioEngine {
 
   verifyPack(zipBytes: Uint8Array): WorkflowPackVerifyResult {
     return verifyWorkflowPack(zipBytes);
+  }
+
+  buildProvenance(options: BuildProvenanceOptions): ProvenanceBundleV1 {
+    return buildProvenanceBundle(options);
+  }
+
+  verifyProvenance(
+    bundle: ProvenanceBundleV1 | string | unknown,
+    options?: VerifyProvenanceOptions
+  ): ProvenanceVerificationResult {
+    return verifyProvenanceBundle(bundle, options);
   }
 
   getRuns(): RunRecord[] {

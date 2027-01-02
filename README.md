@@ -13,7 +13,7 @@
 
 [![CI](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/ci.yml)
 [![Security Audit](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml/badge.svg)](https://github.com/xixihhhh/nodereel/actions/workflows/security.yml)
-[![Release v0.6.1](https://img.shields.io/badge/release-v0.6.1-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.1)
+[![Release v0.7.0](https://img.shields.io/badge/release-v0.7.0-10B981?style=flat-square)](https://github.com/xixihhhh/nodereel/releases/tag/v0.7.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square)](./LICENSE)
 
 <br />
@@ -46,14 +46,23 @@ nodereel run podcast-chapter-cut --json
 nodereel run social-multi-aspect-pack --json
 nodereel run comfyui-workflow-bridge --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --dry-run --json
+nodereel run comfyui-workflow-bridge --comfy-preset ltx-2.5-multi-shot-av --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-preset ltx-2-4k-50fps-av --dry-run --json
 nodereel run comfyui-workflow-bridge --comfy-workflow workflow.json --comfy-mode preflight --comfy-endpoint http://127.0.0.1:8188 --json
 nodereel pack validate examples/sample-node-pack --json
 nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --svg sweep.svg --json
 nodereel profile local-delivery --svg flamegraph.svg --json
-nodereel pack export local-delivery --out local-delivery.nodereel.zip --json
+nodereel provenance ai-short-drama --dry-run --out provenance.json --json
+nodereel provenance verify provenance.json --workflow ai-short-drama --json
+nodereel pack export local-delivery --include-provenance --out local-delivery.nodereel.zip --json
 nodereel pack verify local-delivery.nodereel.zip --json
 ```
+
+### DAG cascading provenance & commercial compliance (`nodereel.provenance.v1`)
+
+- **Full DAG Lineage (`nodereel provenance` / Studio Provenance Drawer / MCP `export_provenance_bundle`)**: Traces every artifact node through the DAG + CAS run receipts — recording upstream input SHA-256 digests, all AI/generative nodes traversed (model ID, provider, `licenseTier`: `commercial-api` / `open-weights-apache2` / `open-weights-community` / `local-original` / `unknown`, canonical `paramsHash`), synthetic audio/video flags, platform AI disclosure rules (**Douyin / TikTok / YouTube**), C2PA 2.1 semantic claims (100% interoperable with CutBridge `verify-provenance`), and overall commercial status (**`green` / `amber` / `red`**).
+- **Tamper & Forgery Interception (`verifyProvenanceBundle` / `nodereel provenance verify`)**: Deterministically re-computes per-artifact `lineageDigest`, master SHA-256 seals, and semantic catalog/disclosure rules so altered media bytes, downgraded compliance tiers, or falsified model licenses are immediately rejected.
+- **Embedded Pack Proof (`nodereel pack export --include-provenance`)**: Optionally embeds verified `provenance.json` directly inside deterministic `.nodereel.zip` bundles and verifies it automatically on `nodereel pack verify`.
 
 ### Parameter sweeps, execution flamegraphs & portable `.nodereel.zip` packs
 
@@ -63,12 +72,12 @@ nodereel pack verify local-delivery.nodereel.zip --json
 
 ### Check a ComfyUI graph
 
-Select **ComfyUI Bridge → Workflow Preset** to switch zero-config between the key-free default contact-sheet graph, **`LTX-2 (4K 50fps Audio-Video Local)`**, and **`Wan 2.6+ Local`** (or click **Import ComfyUI JSON**). The [editor format](https://docs.comfy.org/specs/workflow_json) supports inspection. Queueing requires an API export. Offline checks list required classes, models and broken links, supporting `SaveImage`, `PreviewImage`, `SaveVideo`, and `VHS_VideoCombine` outputs. Supply a saved `object_info` snapshot via `--comfy-inventory object_info.json` or in the node editor to check availability without a server. An unchecked model stays unconfirmed. A verified ZIP certifies the written files only.
+Select **ComfyUI Bridge → Workflow Preset** to switch zero-config between the key-free default contact-sheet graph, **`LTX-2.5 Multi-Shot Audio-Video Local`** (`ltx-2.5-multi-shot-av`, 1440p 20s multi-shot & A2V), **`LTX-2 (4K 50fps Audio-Video Local)`**, and **`Wan 2.6+ Local`** (or click **Import ComfyUI JSON**). The [editor format](https://docs.comfy.org/specs/workflow_json) supports inspection. Queueing requires an API export. Offline checks list required classes, models and broken links, supporting `SaveImage`, `PreviewImage`, `SaveVideo`, and `VHS_VideoCombine` outputs. Supply a saved `object_info` snapshot via `--comfy-inventory object_info.json` or in the node editor to check availability without a server. An unchecked model stays unconfirmed. A verified ZIP certifies the written files only.
 
-### 2026-12-31 AI model catalog & retired Sora guard
+### 2027-01-02 AI model catalog, `licenseTier` & retired Sora guard
 
-AI nodes ship with a declarative `asOf: "2026-12-31"` catalog (`src/nodes/model-catalog.ts`) while always accepting arbitrary custom Model IDs:
-- **Video (`video.generate`)**: default `seedance-2.6`; curated suggestions include `seedance-2.6-flash`, `sand-ai/magi-2.5/text-to-video` (1080p 25fps native AV, 4–30s, up to 70 multimodal refs & prompt-driven video editing), `alibaba/happywan` (Alibaba HappyWan flagship: up to 45s continuous long shot, 480p/720p/1080p 24fps, 70 multimodal refs, 30+ language native AV & video edit/continuation; aliases `happywan`, `happywan-prime`, `alibaba/happy-wan/text-to-video`), `meta/muse-video-2` (`$0.08/s` 720p 24fps native AV), `sand-ai/magi-2/text-to-video` (482B MoE 1080p native AV), `wan3.0-video`, `kling-4.5-preview`, `MiniMax-H3`, `fal-ai/veo3.1`, `fal-ai/vidu/q3/text-to-video`, and `fal-ai/ltx-2/text-to-video/fast`.
+AI nodes ship with a declarative `asOf: "2027-01-02"` catalog (`src/nodes/model-catalog.ts`) with explicit commercial `licenseTier` metadata while always accepting arbitrary custom Model IDs:
+- **Video (`video.generate`)**: default `seedance-2.6`; curated suggestions include `seedance-2.6-flash`, `sand-ai/magi-2.5/text-to-video` (1080p 25fps native AV, 4–30s, 70 refs), `alibaba/happywan` (up to 45s 1080p 24fps AV, 70 refs, 30+ langs; aliases `happywan`, `happywan-prime`), **`fal-ai/ltx-2.5/text-to-video/fast`** (alias `ltx-2.5-fast`: 20s 1440p native multi-shot / Audio-to-Video, `open-weights-community`), **`fal-ai/ltx-2.5/text-to-video/pro`** (alias `ltx-2.5-pro`: 10s 1440p DFR fine detail, `open-weights-community`), `meta/muse-video-2` (`$0.08/s` 720p 24fps native AV), `sand-ai/magi-2/text-to-video` (482B MoE), `wan3.0-video`, `kling-4.5-preview`, `MiniMax-H3`, `fal-ai/veo3.1`, `fal-ai/vidu/q3/text-to-video`, and `fal-ai/ltx-2/text-to-video/fast`.
 - **Image (`image.generate`, `image.edit`)**: default `gpt-image-2`; suggestions include `seedream-5-5`, `gemini-nano-banana-3`, and `fal-ai/flux-2-pro`.
 - **Text / Script / JSON / Vision**: default `deepseek-v4-flash` (vision `gpt-5.4-mini`); suggestions include `gpt-5.4-mini`, `qwen3.5-flash`, `deepseek-v4-pro`, and local Ollama `qwen3.5:4b`.
 - **Retired Sora API guard**: workflows explicitly naming `sora-2` or `sora-2-pro` raise clear preflight retirement warnings (OpenAI Sora API shut down 2026-09-24) with one-click migration to `seedance-2.6` / `sand-ai/magi-2.5/text-to-video` / `meta/muse-video-2` / `sand-ai/magi-2/text-to-video`, block live execution in `ByokAiClient`, and stay loadable & dry-run compatible for historical workflow JSON files.
@@ -116,8 +125,8 @@ flowchart LR
   end
 
   subgraph Interfaces["Headless Automation"]
-    CLI["CLI (nodereel run / sweep / profile / pack / cache)"]
-    MCP["12-Tool Stdio MCP Server (nodereel mcp)"]
+    CLI["CLI (nodereel run / sweep / profile / provenance / pack / cache)"]
+    MCP["13-Tool Stdio MCP Server (nodereel mcp)"]
   end
 
   Canvas --> Modes
@@ -152,23 +161,27 @@ nodereel studio --port 4180
 
 ```bash
 # Start Local Studio
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel studio --port 4180
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel studio --port 4180
 
 # Validate & execute any template or .nodereel.json workflow
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel validate ai-short-drama
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel validate ai-short-drama
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ai-short-drama --dry-run
 
 # Repeat to inspect preview cache hits
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ai-short-drama --dry-run
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel cache stats
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ai-short-drama --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel cache stats
 
-# Run 2x2 parameter sweep, profile flamegraph, and export/verify portable .nodereel.zip pack
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack export local-delivery --out local-delivery.nodereel.zip
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel pack verify local-delivery.nodereel.zip
+# Export & verify nodereel.provenance.v1 DAG lineage & commercial compliance proof
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel provenance ai-short-drama --dry-run --out provenance.json --json
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel provenance verify provenance.json --workflow ai-short-drama --json
+
+# Run 2x2 parameter sweep, profile flamegraph, and export/verify portable .nodereel.zip pack with provenance
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel sweep local-delivery --axis trim.endSec=0.6,1.0 --axis save.filename=cut-a.mp4,cut-b.mp4 --dry-run --svg sweep.svg
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel pack export local-delivery --include-provenance --out local-delivery.nodereel.zip
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel pack verify local-delivery.nodereel.zip
 
 # Run CSV batch matrix fan-out
-npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
+npx -y --package https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz nodereel run ecommerce-batch-ads --batch ./skus.csv --dry-run
 ```
 
 ### Deliver a real MP4 and ZIP
@@ -206,9 +219,9 @@ The first four templates have no demo steps. `ai-short-drama`, `ecommerce-batch-
 
 ---
 
-## 12-Tool Stdio MCP Server (`nodereel mcp`)
+## 13-Tool Stdio MCP Server (`nodereel mcp`)
 
-The [v0.6.1 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.6.1) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
+The [v0.7.0 release](https://github.com/xixihhhh/nodereel/releases/tag/v0.7.0) includes the pinned tarball. Claude Code users with the CLI installed on PATH can use `/plugin install nodereel --marketplace xixihhhh/nodereel`. The plugin launches the CLI with its own `--workspace .nodereel-mcp`.
 
 Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenClaw**:
 
@@ -220,7 +233,7 @@ Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenCl
       "args": [
         "-y",
         "--package",
-        "https://github.com/xixihhhh/nodereel/releases/download/v0.6.1/nodereel-0.6.1.tgz",
+        "https://github.com/xixihhhh/nodereel/releases/download/v0.7.0/nodereel-0.7.0.tgz",
         "nodereel",
         "mcp"
       ]
@@ -229,7 +242,7 @@ Connect NodeReel directly to **Claude Code**, **Codex**, **Cursor**, or **OpenCl
 }
 ```
 
-Tools exposed: `list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `run_parameter_sweep` · `export_workflow_pack` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`.
+Tools exposed: `list_nodes` · `list_templates` · `validate_workflow` · `run_workflow` · `run_batch_matrix` · `run_parameter_sweep` · `export_workflow_pack` · `export_provenance_bundle` · `get_run_history` · `get_cache_stats` · `prune_cache` · `export_shot_manifest` · `export_fcpxml`.
 
 ---
 
@@ -245,7 +258,7 @@ Tools exposed: `list_nodes` · `list_templates` · `validate_workflow` · `run_w
 | `Click Wire` / `Del` | Disconnect wire / Delete selected node |
 
 Local Studio REST + SSE endpoints (`nodereel studio --port 4180`):
-`GET /api/health` · `GET /api/nodes` · `GET /api/templates` · `POST /api/validate` · `GET/POST/PUT/DELETE /api/workflows` · `POST/GET /api/runs` · `GET /api/runs?summary=1` · `GET /api/runs/:id/stream` (SSE) · `GET /api/runs/:id/profile` · `POST /api/sweep` · `POST /api/pack/export` · `POST /api/pack/verify` · `POST/GET /api/batch` · `GET /api/cache/stats` · `POST /api/cache/prune` · `GET /api/artifacts/:hash`.
+`GET /api/health` · `GET /api/nodes` · `GET /api/templates` · `POST /api/validate` · `GET/POST/PUT/DELETE /api/workflows` · `POST/GET /api/runs` · `GET /api/runs?summary=1` · `GET /api/runs/:id/stream` (SSE) · `GET /api/runs/:id/profile` · `GET /api/runs/:id/provenance` · `POST /api/provenance/export` · `POST /api/provenance/verify` · `POST /api/sweep` · `POST /api/pack/export` · `POST /api/pack/verify` · `POST/GET /api/batch` · `GET /api/cache/stats` · `POST /api/cache/prune` · `GET /api/artifacts/:hash`.
 
 ---
 

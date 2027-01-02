@@ -4,6 +4,19 @@ All notable changes to **NodeReel** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2027-01-02
+
+### Added
+- **DAG Cascading Provenance & Commercial Compliance (`src/engine/provenance.ts`)**:
+  - Emits deterministic **`nodereel.provenance.v1`** JSON bundles (C2PA 2.1 semantic claims, 100% interoperable with CutBridge `verify-provenance`) tracing every artifact node's upstream input SHA-256 digests, all AI/generative nodes traversed (model ID, provider, `licenseTier`, lifecycle, canonical `paramsHash`), synthetic audio/video/image flags, platform AI disclosure requirements (**Douyin / TikTok / YouTube**), and commercial compliance status (**`green` / `amber` / `red`**).
+  - Ships deterministic verifier **`verifyProvenanceBundle()`** intercepting artifact hash tampering, lineage digest corruption, forged `licenseTier`/`lifecycle` claims, downgraded compliance tiers, or suppressed platform AIGC disclosures.
+  - Added CLI `nodereel provenance` / `nodereel provenance verify`, `nodereel pack export --include-provenance` (verified automatically by `nodereel pack verify`), Local Studio REST endpoints (`/api/provenance/export`, `/api/provenance/verify`, `/api/runs/:id/provenance`), **13th MCP tool `export_provenance_bundle`**, and the interactive **Web Studio Provenance & Compliance Drawer** (live compliance badge, one-click verification, external JSON check, JSON & `.nodereel.zip` with provenance export).
+- **Lightricks `LTX-2.5` Sync & Full `licenseTier` Model Catalog (`asOf: "2027-01-02"`)**:
+  - Added **`fal-ai/ltx-2.5/text-to-video/fast`** (alias `ltx-2.5-fast`, 20s / 1440p / native multi-shot / Audio-to-Video, `licenseTier: "open-weights-community"`) and **`fal-ai/ltx-2.5/text-to-video/pro`** (alias `ltx-2.5-pro`, 10s / 1440p / DFR fine detail, `licenseTier: "open-weights-community"`).
+  - Backfilled `licenseTier` (`commercial-api` / `open-weights-apache2` / `open-weights-community` / `local-original` / `unknown`) across every entry in `src/nodes/model-catalog.ts` and updated `MODEL_CATALOG_AS_OF` to `2027-01-02`.
+  - Added zero-config ComfyUI preflight preset **`LTX-2.5 Multi-Shot Audio-Video Local`** (`ltx-2.5-multi-shot-av`, 2560×1440 @ 24fps, 20s multi-shot & A2V) in `src/engine/comfy-preflight.ts` and `src/nodes/comfy-node.ts`.
+- Refreshed offline PWA Service Worker cache key (`nodereel-pwa-v0.7.0-sw7-*`) while preserving `cache: 'reload'` and strictly self-referencing canonical URLs.
+
 ## [0.6.1] - 2026-12-31
 
 ### Added

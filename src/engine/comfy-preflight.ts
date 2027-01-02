@@ -1,4 +1,6 @@
 /** Browser-safe inspection. No endpoint is contacted by validation or dry-run. */
+import type { ModelLicenseTier } from "../nodes/model-catalog.js";
+
 type Dict = Record<string, unknown>;
 export type ComfyPrompt = Record<string, { class_type: string; inputs: Dict }>;
 export interface ComfyReport {
@@ -14,7 +16,11 @@ export interface ComfyReport {
   ready: boolean;
 }
 
-export type ComfyPresetId = "default" | "ltx-2-4k-50fps-av" | "wan-2.6-local";
+export type ComfyPresetId =
+  | "default"
+  | "ltx-2.5-multi-shot-av"
+  | "ltx-2-4k-50fps-av"
+  | "wan-2.6-local";
 
 export interface ComfyWorkflowPreset {
   id: ComfyPresetId;
@@ -26,6 +32,7 @@ export interface ComfyWorkflowPreset {
   fps: number;
   nativeAudio: boolean;
   vramHint: string;
+  licenseTier: ModelLicenseTier;
   prompt: ComfyPrompt;
   sampleObjectInfo: Dict;
 }
@@ -36,6 +43,93 @@ export const DEFAULT_COMFY_PROMPT: ComfyPrompt = {
     image: ["1", 0], upscale_method: "lanczos", width: 1280, height: 720, crop: "disabled",
   } },
   "3": { class_type: "SaveImage", inputs: { images: ["2", 0], filename_prefix: "NodeReel" } },
+};
+
+export const LTX25_MULTI_SHOT_AV_PROMPT: ComfyPrompt = {
+  "1": {
+    class_type: "CheckpointLoaderSimple",
+    inputs: { ckpt_name: "ltx-2.5-19b-dev-fp8.safetensors" },
+  },
+  "2": {
+    class_type: "CLIPLoader",
+    inputs: { clip_name: "gemma-3-12b-it-fp8.safetensors", type: "ltxv" },
+  },
+  "3": {
+    class_type: "CLIPTextEncode",
+    inputs: {
+      clip: ["2", 0],
+      text: "[Shot 1 0-6s] Wide 1440p establishing pan over misty glass conservatory at dawn; [Shot 2 6-13s] Close-up pour-over coffee steam synchronized to gentle acoustic guitar; [Shot 3 13-20s] Warm tabletop hero push-in with ambient cafe chatter",
+    },
+  },
+  "4": {
+    class_type: "CLIPTextEncode",
+    inputs: {
+      clip: ["2", 0],
+      text: "blurry, abrupt flicker, mismatched lighting across cuts, distorted audio, watermark",
+    },
+  },
+  "5": {
+    class_type: "EmptyLTXVLatentVideo",
+    inputs: { width: 2560, height: 1440, length: 481, batch_size: 1 },
+  },
+  "6": {
+    class_type: "LTXVEmptyLatentAudio",
+    inputs: { frames_number: 481, frame_rate: 24, batch_size: 1 },
+  },
+  "7": {
+    class_type: "LTXVMultiShotConditioning",
+    inputs: {
+      positive: ["3", 0],
+      negative: ["4", 0],
+      frame_rate: 24,
+      shot_boundaries: "0,144,312,481",
+      audio_to_video: true,
+    },
+  },
+  "8": {
+    class_type: "LTXVConcatAVLatent",
+    inputs: { video_latent: ["5", 0], audio_latent: ["6", 0] },
+  },
+  "9": {
+    class_type: "KSampler",
+    inputs: {
+      model: ["1", 0],
+      positive: ["7", 0],
+      negative: ["7", 1],
+      latent_image: ["8", 0],
+      seed: 20270102,
+      steps: 28,
+      cfg: 3.2,
+      sampler_name: "euler",
+      scheduler: "simple",
+      denoise: 1.0,
+    },
+  },
+  "10": {
+    class_type: "LTXVSeparateAVLatent",
+    inputs: { av_latent: ["9", 0] },
+  },
+  "11": {
+    class_type: "VAEDecode",
+    inputs: { samples: ["10", 0], vae: ["1", 2] },
+  },
+  "12": {
+    class_type: "LTXVAudioVAEDecode",
+    inputs: { samples: ["10", 1], audio_vae: ["1", 2] },
+  },
+  "13": {
+    class_type: "CreateVideo",
+    inputs: { images: ["11", 0], audio: ["12", 0], fps: 24 },
+  },
+  "14": {
+    class_type: "SaveVideo",
+    inputs: {
+      video: ["13", 0],
+      filename_prefix: "NodeReel_LTX25_MultiShot_1440p",
+      format: "mp4",
+      codec: "h264",
+    },
+  },
 };
 
 export const LTX2_4K_50FPS_AV_PROMPT: ComfyPrompt = {
@@ -197,11 +291,44 @@ export const COMFY_WORKFLOW_PRESETS: readonly ComfyWorkflowPreset[] = [
     fps: 24,
     nativeAudio: false,
     vramHint: "CPU / any GPU",
+    licenseTier: "local-original",
     prompt: DEFAULT_COMFY_PROMPT,
     sampleObjectInfo: {
       LoadImage: {},
       ImageScale: {},
       SaveImage: {},
+    },
+  },
+  {
+    id: "ltx-2.5-multi-shot-av",
+    labelEn: "LTX-2.5 Multi-Shot Audio-Video Local",
+    labelZh: "LTX-2.5 Multi-Shot Audio-Video Local（1440p 20s 多镜头原生音画）",
+    summaryEn: "Joint audio-video 2560×1440 @ 24fps (up to 20s) local ComfyUI workflow with LTX-2.5 19B FP8, native multi-shot conditioning & Audio-to-Video (A2V)",
+    summaryZh: "本地开源 LTX-2.5 19B FP8 1440p 20s 原生多镜头与 Audio-to-Video（音频生视频）联合预检模板",
+    resolution: "2560×1440",
+    fps: 24,
+    nativeAudio: true,
+    vramHint: "24GB+ VRAM (fp8)",
+    licenseTier: "open-weights-community",
+    prompt: LTX25_MULTI_SHOT_AV_PROMPT,
+    sampleObjectInfo: {
+      CheckpointLoaderSimple: {
+        input: { required: { ckpt_name: [["ltx-2.5-19b-dev-fp8.safetensors"]] } },
+      },
+      CLIPLoader: {
+        input: { required: { clip_name: [["gemma-3-12b-it-fp8.safetensors"]], type: [["ltxv"]] } },
+      },
+      CLIPTextEncode: {},
+      EmptyLTXVLatentVideo: {},
+      LTXVEmptyLatentAudio: {},
+      LTXVMultiShotConditioning: {},
+      LTXVConcatAVLatent: {},
+      KSampler: {},
+      LTXVSeparateAVLatent: {},
+      VAEDecode: {},
+      LTXVAudioVAEDecode: {},
+      CreateVideo: {},
+      SaveVideo: {},
     },
   },
   {
@@ -214,6 +341,7 @@ export const COMFY_WORKFLOW_PRESETS: readonly ComfyWorkflowPreset[] = [
     fps: 50,
     nativeAudio: true,
     vramHint: "24GB+ VRAM (fp8)",
+    licenseTier: "open-weights-community",
     prompt: LTX2_4K_50FPS_AV_PROMPT,
     sampleObjectInfo: {
       CheckpointLoaderSimple: {
@@ -244,6 +372,7 @@ export const COMFY_WORKFLOW_PRESETS: readonly ComfyWorkflowPreset[] = [
     fps: 24,
     nativeAudio: false,
     vramHint: "16GB+ VRAM (fp8)",
+    licenseTier: "open-weights-apache2",
     prompt: WAN26_LOCAL_PROMPT,
     sampleObjectInfo: {
       UNETLoader: {

@@ -1,6 +1,6 @@
 /**
  * Zero-dependency Stdio JSON-RPC 2.0 MCP Server (`nodereel mcp`).
- * Exposes 12 composable workflow tools for AI coding & video agents (Claude Code, Codex, Cursor, OpenClaw):
+ * Exposes 13 composable workflow tools for AI coding & video agents (Claude Code, Codex, Cursor, OpenClaw):
  *   1. list_nodes
  *   2. list_templates
  *   3. validate_workflow
@@ -13,6 +13,7 @@
  *  10. export_fcpxml
  *  11. run_parameter_sweep
  *  12. export_workflow_pack
+ *  13. export_provenance_bundle
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,13 +28,17 @@ import {
   verifyWorkflowPack,
 } from "../engine/pack-export.js";
 import { renderFlamegraphSvg } from "../engine/profiler.js";
+import {
+  buildProvenanceBundle,
+  verifyProvenanceBundle,
+} from "../engine/provenance.js";
 import { type SweepAxis, type SweepConfig, suggestSweepAxes } from "../engine/sweep.js";
 import { type UnifiedShotManifestV1, buildFcpxmlV110 } from "../nodes/ecosystem-nodes.js";
 import { NODE_REGISTRY, getNodesByCategory } from "../nodes/registry.js";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const MCP_SERVER_NAME = "nodereel";
-export const MCP_SERVER_VERSION = "0.6.1";
+export const MCP_SERVER_VERSION = "0.7.0";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -225,7 +230,7 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "export_workflow_pack",
     description:
-      "Package a workflow DAG, optional parameter sweep config, small sample assets, and SHA-256 checksums into a deterministic, path-traversal-safe .nodereel.zip pack and verify it.",
+      "Package a workflow DAG, optional parameter sweep config, optional nodereel.provenance.v1 lineage proof (`includeProvenance: true`), small sample assets, and SHA-256 checksums into a deterministic, path-traversal-safe .nodereel.zip pack and verify it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -247,7 +252,26 @@ export const NODEREEL_MCP_TOOLS: readonly McpToolDefinition[] = [
           },
         },
         includeDefaultSamples: { type: "boolean", description: "Auto-embed workflow sample CSV/SRT/README (default true)." },
+        includeProvenance: { type: "boolean", description: "Embed verified nodereel.provenance.v1 (provenance.json) inside the .nodereel.zip pack (default false)." },
+        runId: { type: "string", description: "Optional persisted SQLite run ID to bind into embedded provenance.json." },
         outputPath: { type: "string", description: "Optional disk path to write the .nodereel.zip archive." },
+      },
+    },
+  },
+  {
+    name: "export_provenance_bundle",
+    description:
+      "Trace every artifact node through the workflow DAG and CAS run receipts to emit a deterministic, C2PA-compatible `nodereel.provenance.v1` JSON bundle (interoperable with CutBridge `verify-provenance`), including upstream SHA-256 inputs, AI model license tiers, synthetic audio/video flags, Douyin/TikTok/YouTube disclosure obligations, compliance status (green/amber/red), and cryptographic verification.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workflow: { type: "object", description: "Inline WorkflowDocument object." },
+        workflowPath: { type: "string", description: "Path to .nodereel.json file." },
+        templateId: { type: "string", description: "Built-in template ID (default: local-delivery)." },
+        runId: { type: "string", description: "Optional persisted SQLite run ID to inspect instead of executing." },
+        dryRun: { type: "boolean", description: "Dry-run mode when executing a workflow to populate CAS hashes (default true)." },
+        staticOnly: { type: "boolean", description: "Analyze workflow graph without running nodes (default false)." },
+        outputPath: { type: "string", description: "Optional disk path to write provenance.json." },
       },
     },
   },
@@ -565,11 +589,21 @@ export async function executeMcpTool(
         }
       }
 
+      const boundRun =
+        typeof args.runId === "string" && args.runId.trim()
+          ? workspace.sqlite.getRun(args.runId.trim()) ?? undefined
+          : undefined;
+      if (typeof args.runId === "string" && args.runId.trim() && !boundRun) {
+        throw new Error(`Run "${args.runId.trim()}" not found.`);
+      }
+
       const exported = exportWorkflowPack({
         workflow: wf,
         sweep,
         assets: assets.length > 0 ? assets : undefined,
         includeDefaultSamples: args.includeDefaultSamples !== false,
+        includeProvenance: Boolean(args.includeProvenance),
+        run: boundRun,
       });
       const verified = verifyWorkflowPack(exported.zipBytes);
       const outPath =
@@ -586,9 +620,59 @@ export async function executeMcpTool(
         packSha256: exported.packSha256,
         byteSize: exported.byteSize,
         entryCount: exported.entryCount,
+        hasProvenance: Boolean(exported.provenance),
+        ...(exported.provenance
+          ? {
+              complianceStatus: exported.provenance.compliance.status,
+              provenanceVerification: verified.provenanceVerification,
+            }
+          : {}),
         manifest: exported.manifest,
         sha256Sums: exported.sha256Sums,
       }, !verified.valid);
+    }
+
+    case "export_provenance_bundle": {
+      let run =
+        typeof args.runId === "string" && args.runId.trim()
+          ? workspace.sqlite.getRun(args.runId.trim()) ?? undefined
+          : undefined;
+      if (typeof args.runId === "string" && args.runId.trim() && !run) {
+        throw new Error(`Run "${args.runId.trim()}" not found.`);
+      }
+
+      let wf: WorkflowDocument;
+      if (run?.snapshot?.workflow) {
+        wf = run.snapshot.workflow;
+      } else {
+        wf = resolveWorkflowArg(workspace, args, run?.workflowId ?? "local-delivery");
+      }
+
+      if (!run && !Boolean(args.staticOnly)) {
+        run = await workspace.runWorkflow(wf, {
+          dryRun: args.dryRun !== undefined ? Boolean(args.dryRun) : true,
+        });
+      }
+
+      const provenance = buildProvenanceBundle({ workflow: wf, run });
+      const verification = verifyProvenanceBundle(provenance, { workflow: wf, run });
+
+      let outPath: string | undefined;
+      if (typeof args.outputPath === "string" && args.outputPath.trim()) {
+        outPath = resolve(args.outputPath);
+        mkdirSync(dirname(outPath), { recursive: true });
+        writeFileSync(outPath, `${JSON.stringify(provenance, null, 2)}\n`, "utf8");
+      }
+
+      return toolResult(
+        {
+          valid: verification.valid,
+          ...(outPath ? { outputPath: outPath } : {}),
+          provenance,
+          verification,
+        },
+        !verification.valid
+      );
     }
 
     default:
